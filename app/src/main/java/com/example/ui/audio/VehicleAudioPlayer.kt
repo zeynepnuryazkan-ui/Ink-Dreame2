@@ -92,6 +92,29 @@ object VehicleAudioPlayer {
         }
     }
 
+    fun playGavelStrike() {
+        playAsync {
+            val durSec = 0.42f
+            val n = (SAMPLE_RATE * durSec).toInt()
+            val pcm = ShortArray(n)
+            for (i in 0 until n) {
+                val t = i.toFloat() / SAMPLE_RATE
+                val tap1 = if (t < 0.12f) {
+                    val dt = t
+                    val decay = kotlin.math.exp(-dt * 42.0).toFloat()
+                    (sin(2.0 * PI * 195.0 * dt) * 0.65 + sin(2.0 * PI * 420.0 * dt) * 0.35) * decay
+                } else 0.0
+                val tap2 = if (t >= 0.19f && t < 0.36f) {
+                    val dt = t - 0.19f
+                    val decay = kotlin.math.exp(-dt * 38.0).toFloat()
+                    (sin(2.0 * PI * 185.0 * dt) * 0.68 + sin(2.0 * PI * 410.0 * dt) * 0.32) * decay
+                } else 0.0
+                pcm[i] = ((tap1 + tap2) * 14500.0).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            pcm
+        }
+    }
+
     private fun playAsync(builder: () -> ShortArray) {
         executor.execute {
             runCatching {

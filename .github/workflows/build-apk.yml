@@ -26,8 +26,9 @@ jobs:
           SDKMANAGER="$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" || \
+            "$SDKMANAGER" "platforms;android-37" "build-tools;36.0.0" || \
             "$SDKMANAGER" "platforms;android-37.0" "build-tools;36.0.0" || \
-            "$SDKMANAGER" "platforms;android-37.0"
+            "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" || true
           if [ -d "$ANDROID_SDK/platforms/android-37.0" ] && [ ! -e "$ANDROID_SDK/platforms/android-37" ]; then
             ln -s android-37.0 "$ANDROID_SDK/platforms/android-37"
           fi
@@ -139,7 +140,12 @@ jobs:
       - name: Build Debug APK
         run: |
           set -o pipefail
-          if ! gradle :app:assembleDebug \
+          GRADLE_CMD="gradle"
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            GRADLE_CMD="./gradlew"
+          fi
+          if ! "$GRADLE_CMD" :app:assembleDebug \
             --no-daemon \
             --no-configuration-cache \
             --max-workers=2 \

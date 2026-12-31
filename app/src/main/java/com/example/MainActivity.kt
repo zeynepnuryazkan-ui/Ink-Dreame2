@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,12 +80,12 @@ private fun InkDreamsAppRoot() {
         .collectAsStateWithLifecycle(initialValue = null)
 
     val uid = activeUserId
-    val cloudRepository = remember(context, uid) {
+    val dbId = stringResource(R.string.firestore_database_id)
+    val cloudRepository = remember(context, uid, dbId) {
         runCatching {
             val appCtx = context.applicationContext
             val fbUser = if (FirebaseApp.getApps(appCtx).isNotEmpty()) Firebase.auth.currentUser else null
             if (uid != null && fbUser != null && fbUser.uid == uid) {
-                val dbId = context.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
                 CloudMultiplayerRepository(db, Firebase.auth)
             } else null

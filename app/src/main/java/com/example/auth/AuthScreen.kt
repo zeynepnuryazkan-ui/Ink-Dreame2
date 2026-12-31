@@ -99,6 +99,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
@@ -134,13 +135,7 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
 }
 
 private fun resolveWebClientId(context: Context): String? {
-    val resId = context.resources.getIdentifier(
-        "default_web_client_id",
-        "string",
-        context.packageName
-    )
-    if (resId == 0) return null
-    return runCatching { context.getString(resId) }
+    return runCatching { context.getString(R.string.default_web_client_id) }
         .getOrNull()
         ?.takeIf { it.isNotBlank() }
 }
@@ -183,6 +178,9 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In flow cancelled: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credential found on device: ${e.message}", e)
+            onAuthError("Bu cihazda aktif Google hesabı bulunamadı. Telefon Ayarları'ndan Google hesabı ekleyip tekrar dene.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -940,35 +938,57 @@ private fun OptionalGoogleBackupRow(
     onGoogleSignIn: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color.Transparent,
+        shape = RoundedCornerShape(16.dp),
+        color = InkNavyDeep.copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, MarmaraTeal.copy(alpha = 0.70f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = "İsteğe bağlı:",
-                style = MaterialTheme.typography.labelSmall,
-                color = ParchmentLight.copy(alpha = 0.65f)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "Google ile Eşle / Giriş (Çok Oyunculu)",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = BrassGold,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudDone,
+                    contentDescription = null,
+                    tint = MarmaraTeal,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Çevrimiçi Çok Oyunculu (Firebase Bulut)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ParchmentLight
+                )
+            }
+            OutlinedButton(
+                onClick = onGoogleSignIn,
+                enabled = !isLoading,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.80f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MarmaraTeal.copy(alpha = 0.28f),
+                    contentColor = ParchmentLight
+                ),
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = !isLoading) { onGoogleSignIn() }
-                    .padding(horizontal = 10.dp, vertical = 14.dp)
+                    .fillMaxWidth()
+                    .height(48.dp)
                     .testTag("optional_google_signin_button")
-            )
+            ) {
+                Icon(Icons.Rounded.Public, contentDescription = null, tint = BrassGold, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Google ile Çevrimiçi Giriş Yap",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ import com.example.data.model.Manuscript
 import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
 import com.example.data.model.ShowcaseBook
+import com.example.data.model.SocialEvent
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -48,6 +49,8 @@ data class CloudPresenceDoc(
     val outfitColor: String = "#2F6E7E",
     val glassesOn: Boolean = false,
     val spouseName: String = "",
+    val genderFrame: String = "FEMININE",
+    val facialHair: String = "NONE",
     val platform: String = "ANDROID",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -69,8 +72,44 @@ data class CloudPresenceDoc(
         glassesOn = glassesOn,
         spouseName = spouseName,
         platform = platform,
-        genderFrame = if (outfitStyle == "DRESS") "FEMININE" else if (outfitStyle == "VEST") "MASCULINE" else "FEMININE",
-        facialHair = "NONE",
+        genderFrame = genderFrame.ifBlank {
+            if (outfitStyle == "DRESS") "FEMININE" else if (outfitStyle == "VEST") "MASCULINE" else "FEMININE"
+        },
+        facialHair = facialHair.ifBlank { "NONE" },
+        updatedAtMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudSocialEventDoc(
+    @DocumentId val id: String = "",
+    val fromUid: String = "",
+    val fromName: String = "",
+    val toUid: String = "",
+    val toName: String = "",
+    val participantUids: List<String> = emptyList(),
+    val eventType: String = "FRIEND_REQUEST",
+    val status: String = "PENDING",
+    val ringName: String = "",
+    val venueName: String = "",
+    val note: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toModel(): SocialEvent = SocialEvent(
+        id = id,
+        fromUid = fromUid,
+        fromName = fromName,
+        toUid = toUid,
+        toName = toName,
+        participantUids = participantUids,
+        eventType = eventType,
+        status = status,
+        ringName = ringName,
+        venueName = venueName,
+        note = note,
+        createdAtMs = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
         updatedAtMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis()
     )
 }
@@ -245,6 +284,35 @@ class CloudMultiplayerRepository(
         )
     }
 
+    fun observeSocialEvents(): Flow<List<SocialEvent>> = flow {
+        val uid = requireUserId()
+        val path = "social_events"
+        emitAll(
+            db.collection(path)
+                .whereArrayContains("participantUids", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        CloudSocialEventDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                        .map { it.toModel() }
+                        .sortedByDescending { it.updatedAtMs }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
     // --- Cloud Sync Mutations ---
 
     suspend fun syncUserProfile(
@@ -273,7 +341,7 @@ class CloudMultiplayerRepository(
                     "readers" to profile.readers.coerceIn(0, 100_000_000).toLong(),
                     "background" to profile.background.take(40),
                     "spouseName" to profile.spouseName.take(60),
-                    "homeTier" to profile.homeTier.coerceIn(1, 3).toLong(),
+                    "homeTier" to profile.homeTier.coerceIn(1, 5).toLong(),
                     "posX" to safePosX,
                     "posZ" to safePosZ,
                     "facing" to safeFacing,
@@ -291,7 +359,7 @@ class CloudMultiplayerRepository(
                     "readers" to profile.readers.coerceIn(0, 100_000_000).toLong(),
                     "background" to profile.background.take(40),
                     "spouseName" to profile.spouseName.take(60),
-                    "homeTier" to profile.homeTier.coerceIn(1, 3).toLong(),
+                    "homeTier" to profile.homeTier.coerceIn(1, 5).toLong(),
                     "posX" to safePosX,
                     "posZ" to safePosZ,
                     "facing" to safeFacing,
@@ -384,6 +452,8 @@ class CloudMultiplayerRepository(
                 "outfitColor" to presence.outfitColor.take(12),
                 "glassesOn" to presence.glassesOn,
                 "spouseName" to presence.spouseName.take(60),
+                "genderFrame" to presence.genderFrame.take(20).ifBlank { "FEMININE" },
+                "facialHair" to presence.facialHair.take(20).ifBlank { "NONE" },
                 "platform" to PLATFORM_ANDROID,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -496,6 +566,65 @@ class CloudMultiplayerRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendSocialEvent(ev: SocialEvent): Result<Unit> {
+        var docPath = "social_events"
+        return try {
+            val uid = requireUserId()
+            if (ev.toUid.isBlank() || ev.toUid == uid || ev.toUid.startsWith("npc_")) {
+                return Result.success(Unit)
+            }
+            val safeId = sanitizeDocId(ev.id.ifBlank { "ev_${System.currentTimeMillis()}" })
+            val ref = db.collection("social_events").document(safeId)
+            docPath = ref.path
+            val safeType = when (ev.eventType) {
+                "COFFEE_GIFT", "MARRIAGE_PROPOSAL" -> ev.eventType
+                else -> "FRIEND_REQUEST"
+            }
+            val payload = mapOf<String, Any>(
+                "fromUid" to uid,
+                "fromName" to ev.fromName.trim().take(60).ifBlank { "Yazar" },
+                "toUid" to ev.toUid.take(128),
+                "toName" to ev.toName.trim().take(60).ifBlank { "Yazar" },
+                "participantUids" to listOf(uid, ev.toUid.take(128)),
+                "eventType" to safeType,
+                "status" to "PENDING",
+                "ringName" to ev.ringName.take(80),
+                "venueName" to ev.venueName.take(80),
+                "note" to ev.note.take(280),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun respondToSocialEvent(eventId: String, accept: Boolean): Result<Unit> {
+        val safeId = sanitizeDocId(eventId)
+        val docPath = "social_events/$safeId"
+        return try {
+            requireUserId()
+            val ref = db.collection("social_events").document(safeId)
+            ref.update(
+                mapOf(
+                    "status" to if (accept) "ACCEPTED" else "DECLINED",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }

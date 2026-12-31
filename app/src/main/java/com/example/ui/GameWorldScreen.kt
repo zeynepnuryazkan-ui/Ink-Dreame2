@@ -760,6 +760,11 @@ fun GameWorldScreen(
                         profile = profile,
                         session = session,
                         onClose = viewModel::closePanel,
+                        onSelectCase = viewModel::selectCourtCase,
+                        onAdvanceStage = viewModel::advanceTrialStage,
+                        onInspectEvidence = viewModel::inspectCourtEvidence,
+                        onAskQuestion = viewModel::askWitnessQuestion,
+                        onHireLawyer = viewModel::hireCourtLawyer,
                         onSubmitVerdict = viewModel::submitCourtVerdict,
                         onNextCase = viewModel::nextCourtCase,
                         onSignPrenup = viewModel::signPrenupAgreement

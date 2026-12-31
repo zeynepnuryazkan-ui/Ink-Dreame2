@@ -246,3 +246,77 @@ test("Showcase books allow filtered public reads and author-only writes", async 
     })
   );
 });
+
+test("Multiplayer social_events enforce participant scoping and recipient-only accept/decline", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_789").firestore();
+  const past = new Date(Date.now() - 3000);
+
+  await assertSucceeds(
+    aliceDb.collection("social_events").doc("ev_1").set({
+      fromUid: ALICE_UID,
+      fromName: "Elif",
+      toUid: BOB_UID,
+      toName: "Kerem",
+      participantUids: [ALICE_UID, BOB_UID],
+      eventType: "FRIEND_REQUEST",
+      status: "PENDING",
+      ringName: "",
+      venueName: "",
+      note: "Kalem arkadaşı olalım!",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Scoped array-contains query works for both participants
+  await assertSucceeds(
+    bobDb.collection("social_events").where("participantUids", "array-contains", BOB_UID).get()
+  );
+  // Outsider cannot read or list
+  await assertFails(charlieDb.collection("social_events").doc("ev_1").get());
+  await assertFails(charlieDb.collection("social_events").where("participantUids", "array-contains", BOB_UID).get());
+
+  // Sender cannot self-accept their own request
+  await assertFails(
+    aliceDb.collection("social_events").doc("ev_1").update({
+      status: "ACCEPTED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Recipient can accept
+  await assertSucceeds(
+    bobDb.collection("social_events").doc("ev_1").update({
+      status: "ACCEPTED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Presence supports genderFrame & facialHair
+  await assertSucceeds(
+    bobDb.collection("presence").doc(BOB_UID).set({
+      userId: BOB_UID,
+      penName: "Kerem",
+      onlineActive: true,
+      posX: 2.0,
+      posZ: 3.0,
+      facing: 0.0,
+      venueName: "Moda",
+      seatedTyping: false,
+      skinTone: "#E4B896",
+      hairStyle: "FADE",
+      hairColor: "#2C1E1A",
+      outfitStyle: "BLAZER",
+      outfitColor: "#2F6E7E",
+      glassesOn: false,
+      spouseName: "",
+      genderFrame: "MASCULINE",
+      facialHair: "STUBBLE",
+      platform: "ANDROID",
+      updatedAt: past,
+    })
+  );
+});
+

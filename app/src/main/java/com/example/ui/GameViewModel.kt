@@ -58,15 +58,23 @@ import com.example.data.model.VehicleKind
 import com.example.data.model.VehiclePrompt
 import com.example.data.model.VehicleState
 import com.example.data.model.PublisherMeetingState
+import com.example.data.model.AppellateOutcome
+import com.example.data.model.CourtCase
 import com.example.data.model.CourtCaseChoice
+import com.example.data.model.CourtMinutesEntry
+import com.example.data.model.CourthouseRole
 import com.example.data.model.CourthouseSessionState
 import com.example.data.model.FRONT_DOOR_X
 import com.example.data.model.FRONT_PORCH_X
 import com.example.data.model.FRONT_PORCH_Z
 import com.example.data.model.FRONT_SIDEWALK_Z
 import com.example.data.model.ISTANBUL_COURT_CASES
+import com.example.data.model.JudicialRank
 import com.example.data.model.POOL_CENTER_X
 import com.example.data.model.POOL_CENTER_Z
+import com.example.data.model.TrialStage
+import com.example.data.model.WitnessQuestion
+import com.example.data.model.buildDynamicCourtCases
 import com.example.data.model.VISUAL_NOVEL_STORIES
 import com.example.data.model.VenueId
 import com.example.data.model.VisualNovelUiState
@@ -185,6 +193,7 @@ class GameViewModel(
     private var lastLanPosZ = Float.NaN
     private var cloudSyncJob: Job? = null
     private val seenLanEventKeys = HashSet<String>()
+    private val seenCloudEventKeys = HashSet<String>()
 
     val profileState: StateFlow<ProfileUiState> = repository.observeProfile(currentUserId)
         .map<PlayerProfile?, ProfileUiState> { profile ->
@@ -248,6 +257,16 @@ class GameViewModel(
             emit(emptyList())
         }
 
+    private val remoteSocialEventsFlow = (cloudRepository?.observeSocialEvents() ?: flowOf(emptyList()))
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Cloud social events stream warning", firestoreError ?: error)
+            emit(emptyList())
+        }
+
     private val lanPlayersFlow = lanManager?.peerPresences ?: flowOf(emptyList())
     private val lanChatFlow = lanManager?.peerChatMessages ?: flowOf(emptyList())
     private val lanEventsFlow = lanManager?.peerSocialEvents ?: flowOf(emptyList())
@@ -282,11 +301,18 @@ class GameViewModel(
 
     val socialEvents: StateFlow<List<SocialEvent>> = combine(
         repository.observeSocialEvents(currentUserId),
-        lanEventsFlow
-    ) { local, lanEvents ->
+        lanEventsFlow,
+        remoteSocialEventsFlow
+    ) { local, lanEvents, cloudEvents ->
         val merged = LinkedHashMap<String, SocialEvent>()
         local.forEach { merged[it.id] = it }
         lanEvents.forEach { ev ->
+            val existing = merged[ev.id]
+            if (existing == null || ev.updatedAtMs >= existing.updatedAtMs) {
+                merged[ev.id] = ev
+            }
+        }
+        cloudEvents.forEach { ev ->
             val existing = merged[ev.id]
             if (existing == null || ev.updatedAtMs >= existing.updatedAtMs) {
                 merged[ev.id] = ev
@@ -468,6 +494,11 @@ class GameViewModel(
     private val _solvedCasesCount = MutableStateFlow(0)
     val solvedCasesCount = _solvedCasesCount.asStateFlow()
 
+    private val _judgePoints = MutableStateFlow(0)
+    private val _appealsAffirmed = MutableStateFlow(0)
+    private val _appealsOverturned = MutableStateFlow(0)
+    private val _courtMinutesArchive = MutableStateFlow<List<CourtMinutesEntry>>(emptyList())
+
     private val _visualNovelState = MutableStateFlow(
         VisualNovelUiState(
             selectedStoryId = VISUAL_NOVEL_STORIES.first().id,
@@ -538,6 +569,37 @@ class GameViewModel(
                 for (ev in events) {
                     val key = "${ev.id}:${ev.status}"
                     if (!seenLanEventKeys.add(key)) continue
+                    repository.upsertSocialEvent(ev)
+                    if (ev.toUid == currentUserId && ev.status == "PENDING") {
+                        val label = when (ev.eventType) {
+                            "MARRIAGE_PROPOSAL" -> "evlilik teklifi gönderdi ♥"
+                            "COFFEE_GIFT" -> "sana kahve ikram etti ☕"
+                            else -> "arkadaşlık isteği gönderdi"
+                        }
+                        showToast("${ev.fromName} $label", "#2F6E7E")
+                    } else if (ev.fromUid == currentUserId && ev.status == "ACCEPTED" && ev.eventType == "MARRIAGE_PROPOSAL") {
+                        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                        if (profile != null && profile.spouseName.isBlank()) {
+                            repository.updateProfileFields(
+                                currentUserId,
+                                mapOf(
+                                    "spouseName" to ev.toName,
+                                    "spouseUid" to ev.toUid,
+                                    "weddingVenue" to ev.venueName,
+                                    "reputation" to (profile.reputation + 15)
+                                )
+                            )
+                            showToast("${ev.toName} evlilik teklifini kabul etti! ♥", "#C86475")
+                        }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            remoteSocialEventsFlow.collect { events ->
+                for (ev in events) {
+                    val key = "${ev.id}:${ev.status}"
+                    if (!seenCloudEventKeys.add(key)) continue
                     repository.upsertSocialEvent(ev)
                     if (ev.toUid == currentUserId && ev.status == "PENDING") {
                         val label = when (ev.eventType) {
@@ -1145,24 +1207,38 @@ class GameViewModel(
 
     private fun onNewSimDay(dayNumber: Int) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
-        if (profile.spouseName.isBlank()) return
+        val scheduledCase = buildDynamicCourtCases(
+            profile = profile,
+            manuscripts = manuscripts.value,
+            ownedRealEstate = _ownedRealEstate.value,
+            ownedBusinesses = _ownedBusinesses.value,
+            simDay = dayNumber
+        ).firstOrNull()
         viewModelScope.launch {
-            val dailySpouseIncome = 2200L
-            if (profile.prenupSigned) {
-                repository.updateProfileFields(
-                    currentUserId,
-                    mapOf("spouseMoney" to (profile.spouseMoney + dailySpouseIncome))
-                )
-            } else {
-                val half = dailySpouseIncome / 2L
-                repository.updateProfileFields(
-                    currentUserId,
-                    mapOf(
-                        "spouseMoney" to (profile.spouseMoney + half),
-                        "money" to (profile.money + half)
+            if (profile.spouseName.isNotBlank()) {
+                val dailySpouseIncome = 2200L
+                if (profile.prenupSigned) {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf("spouseMoney" to (profile.spouseMoney + dailySpouseIncome))
                     )
+                } else {
+                    val half = dailySpouseIncome / 2L
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "spouseMoney" to (profile.spouseMoney + half),
+                            "money" to (profile.money + half)
+                        )
+                    )
+                    showToast("Gün $dayNumber · ${profile.spouseName} maaş katkısı: +$half ₺", "#4F6F61")
+                }
+            }
+            if (scheduledCase != null && (profile.careerEnum() == SimCareer.JUDGE || scheduledCase.isPersonalPlayerCase)) {
+                showToast(
+                    "Gün $dayNumber Adliye Celbi: ${scheduledCase.scheduledTimeLabel} · ${scheduledCase.title}",
+                    "#8C6B32"
                 )
-                showToast("Gün $dayNumber · ${profile.spouseName} maaş katkısı: +$half ₺", "#4F6F61")
             }
         }
     }
@@ -3291,6 +3367,7 @@ class GameViewModel(
             )
             res.onSuccess { ev ->
                 lanManager?.broadcastSocialEvent(ev)
+                cloudRepository?.sendSocialEvent(ev)
                 showToast("${target.penName} yazarına arkadaşlık isteği gönderildi!", "#2F6E7E")
             }
         }
@@ -3320,6 +3397,7 @@ class GameViewModel(
             )
             res.onSuccess { ev ->
                 lanManager?.broadcastSocialEvent(ev)
+                cloudRepository?.sendSocialEvent(ev)
             }
             val chatNote = "${profile.penName}, ${target.penName} için Moda Kafe'den kahve ısmarladı ☕"
             val chatRes = repository.sendChatMessage(currentUserId, profile.penName, chatNote, kind = "EVENT", triggerNpcReply = false)
@@ -3344,6 +3422,7 @@ class GameViewModel(
             )
             res.onSuccess { ev ->
                 lanManager?.broadcastSocialEvent(ev)
+                cloudRepository?.sendSocialEvent(ev)
                 val chatNote = "${profile.penName}, ${target.penName} yazarına $venueName mekanında evlilik teklif etti ♥"
                 val chatRes = repository.sendChatMessage(currentUserId, profile.penName, chatNote, kind = "EVENT", triggerNpcReply = false)
                 chatRes.onSuccess { msg -> lanManager?.broadcastChat(msg) }
@@ -3359,6 +3438,7 @@ class GameViewModel(
             val res = repository.respondToSocialEvent(ev, accept)
             res.onSuccess { updated ->
                 lanManager?.broadcastSocialEvent(updated)
+                cloudRepository?.respondToSocialEvent(ev.id, accept)
                 if (accept && ev.eventType == "MARRIAGE_PROPOSAL" && profile.spouseName.isBlank()) {
                     repository.updateProfileFields(
                         currentUserId,
@@ -4076,30 +4156,215 @@ class GameViewModel(
         }
     }
 
-    fun openCourthouse() {
-        val current = _courthouseSession.value
-        val activeCase = current?.currentCase ?: ISTANBUL_COURT_CASES[_solvedCasesCount.value % ISTANBUL_COURT_CASES.size]
-        _courthouseSession.value = CourthouseSessionState(
-            currentCase = activeCase,
-            casesSolved = _solvedCasesCount.value
+    private fun resolveCourthouseRole(profile: PlayerProfile, courtCase: CourtCase): CourthouseRole = when {
+        profile.careerEnum() == SimCareer.JUDGE -> CourthouseRole.HAKIM
+        courtCase.isPersonalPlayerCase -> CourthouseRole.DAVACI
+        else -> CourthouseRole.DANISMAN
+    }
+
+    private fun buildCourthouseSession(
+        profile: PlayerProfile,
+        docket: List<CourtCase>,
+        targetCase: CourtCase
+    ): CourthouseSessionState {
+        val role = resolveCourthouseRole(profile, targetCase)
+        return CourthouseSessionState(
+            docketCases = docket,
+            currentCase = targetCase,
+            role = role,
+            trialStage = TrialStage.DOCKET_OPENING,
+            activeSpeakerName = targetCase.plaintiff,
+            casesSolved = _solvedCasesCount.value,
+            judgePoints = _judgePoints.value,
+            appealsAffirmed = _appealsAffirmed.value,
+            appealsOverturned = _appealsOverturned.value,
+            scheduledDay = _simDay.value,
+            scheduledTimeLabel = targetCase.scheduledTimeLabel,
+            minutesArchive = _courtMinutesArchive.value
         )
+    }
+
+    fun openCourthouse() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: PlayerProfile()
+        val docket = buildDynamicCourtCases(
+            profile = profile,
+            manuscripts = manuscripts.value,
+            ownedRealEstate = _ownedRealEstate.value,
+            ownedBusinesses = _ownedBusinesses.value,
+            simDay = _simDay.value
+        )
+        val existingId = _courthouseSession.value?.currentCase?.id
+        val activeCase = docket.firstOrNull { it.id == existingId }
+            ?: docket[_solvedCasesCount.value % docket.size]
+        _courthouseSession.value = buildCourthouseSession(profile, docket, activeCase)
         _activePanel.value = ActivePanel.COURTHOUSE
+    }
+
+    fun selectCourtCase(caseId: String) {
+        val session = _courthouseSession.value ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: PlayerProfile()
+        val target = session.docketCases.firstOrNull { it.id == caseId } ?: return
+        _courthouseSession.value = buildCourthouseSession(profile, session.docketCases, target)
+    }
+
+    fun advanceTrialStage(stage: TrialStage) {
+        val session = _courthouseSession.value ?: return
+        val speaker = when (stage) {
+            TrialStage.DOCKET_OPENING -> session.currentCase.plaintiff
+            TrialStage.EVIDENCE_EXAM -> "Bilirkişi & Zabıt"
+            TrialStage.WITNESS_EXAM -> session.currentCase.witnesses.firstOrNull()?.name ?: session.currentCase.defendant
+            TrialStage.VERDICT -> if (session.role == CourthouseRole.HAKIM) "Hakim Kürsüsü" else "Mahkeme Heyeti"
+        }
+        _courthouseSession.value = session.copy(
+            trialStage = stage,
+            activeSpeakerName = speaker
+        )
+    }
+
+    fun inspectCourtEvidence(evidenceId: String) {
+        val session = _courthouseSession.value ?: return
+        if (session.selectedChoice != null) return
+        val ev = session.currentCase.evidenceItems.firstOrNull { it.id == evidenceId } ?: return
+        val updatedIds = session.inspectedEvidenceIds + evidenceId
+        _courthouseSession.value = session.copy(
+            inspectedEvidenceIds = updatedIds,
+            activeSpeakerName = ev.documentType,
+            lastTestimonyReply = ev.inspectionNote
+        )
+        if (ev.isContradiction && !session.inspectedEvidenceIds.contains(evidenceId)) {
+            showToast("Delilde çelişki yakalandı! (+${ev.weightPoints} hazırlık puanı)", "#C99A4E")
+        }
+    }
+
+    fun askWitnessQuestion(witnessName: String, question: WitnessQuestion) {
+        val session = _courthouseSession.value ?: return
+        if (session.selectedChoice != null) return
+        val updatedIds = session.askedQuestionIds + question.id
+        _courthouseSession.value = session.copy(
+            askedQuestionIds = updatedIds,
+            activeSpeakerName = witnessName,
+            lastTestimonyReply = "“${question.answer}”"
+        )
+        if (question.isBreakthrough && !session.askedQuestionIds.contains(question.id)) {
+            showToast("$witnessName kritik ifade verdi!", "#2F6E7E")
+        }
+    }
+
+    fun hireCourtLawyer() {
+        val session = _courthouseSession.value ?: return
+        if (session.lawyerHired || session.selectedChoice != null) return
+        if (session.role == CourthouseRole.HAKIM) {
+            showToast("Hakim kürsüsünde avukat tutmana gerek yok.", "#8C6B32")
+            return
+        }
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = session.currentCase.lawyerRetainerCost
+        if (profile.money < cost) {
+            showToast("Avukat vekalet ücreti için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        _courthouseSession.value = session.copy(
+            lawyerHired = true,
+            activeSpeakerName = "Av. Selim Erdem",
+            lastTestimonyReply = "Av. Selim Erdem dosyaya dahil oldu (+20 Hazırlık Puanı ve %25 ek tazminat güvencesi)."
+        )
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("money" to (profile.money - cost))
+            )
+            showToast("Av. Selim Erdem vekaleti üstlendi (-$cost ₺)", "#2F6E7E")
+        }
     }
 
     fun submitCourtVerdict(choice: CourtCaseChoice) {
         val session = _courthouseSession.value ?: return
         if (session.selectedChoice != null) return
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
-        val isJudge = profile.careerEnum() == SimCareer.JUDGE
-        val reward = if (isJudge) choice.rewardMoney else (choice.rewardMoney * 0.55f).toLong().coerceAtLeast(350L)
-        val repDelta = if (choice.isFairVerdict) choice.reputationDelta else -4
+
+        VehicleAudioPlayer.playGavelStrike()
+
+        val appellateOutcome = when {
+            choice.isFairVerdict && session.preparationScore >= 45 -> AppellateOutcome.ONANDI
+            choice.isFairVerdict -> AppellateOutcome.KESINLESTI
+            else -> AppellateOutcome.BOZULDU
+        }
+        val roleMultiplier = when (session.role) {
+            CourthouseRole.HAKIM -> 1.0f
+            CourthouseRole.DAVACI -> if (session.lawyerHired) 1.15f else 0.90f
+            CourthouseRole.DAVALI -> if (session.lawyerHired) 1.05f else 0.80f
+            CourthouseRole.DANISMAN -> if (session.lawyerHired) 0.72f else 0.58f
+        }
+        val appealMultiplier = when (appellateOutcome) {
+            AppellateOutcome.ONANDI -> 1.18f
+            AppellateOutcome.KESINLESTI -> 1.0f
+            AppellateOutcome.BOZULDU -> 0.45f
+        }
+        val prepBonus = 1f + (session.preparationScore / 250f)
+        val reward = (choice.rewardMoney * roleMultiplier * appealMultiplier * prepBonus)
+            .toLong()
+            .coerceAtLeast(250L)
+
+        val repDelta = when (appellateOutcome) {
+            AppellateOutcome.ONANDI -> choice.reputationDelta + 5
+            AppellateOutcome.KESINLESTI -> choice.reputationDelta
+            AppellateOutcome.BOZULDU -> -6
+        }
+        val earnedJudgePoints = when {
+            appellateOutcome == AppellateOutcome.ONANDI -> 22 + session.discoveredContradictions * 4
+            appellateOutcome == AppellateOutcome.KESINLESTI -> 12
+            else -> 2
+        }
+
         val nextSolved = _solvedCasesCount.value + 1
+        val nextJudgePoints = _judgePoints.value + earnedJudgePoints
+        val nextAffirmed = _appealsAffirmed.value + if (appellateOutcome != AppellateOutcome.BOZULDU) 1 else 0
+        val nextOverturned = _appealsOverturned.value + if (appellateOutcome == AppellateOutcome.BOZULDU) 1 else 0
+
         _solvedCasesCount.value = nextSolved
-        _courthouseSession.value = session.copy(
-            selectedChoice = choice,
-            casesSolved = nextSolved,
-            verdictFeedback = "${choice.outcomeNote} (+$reward ₺ · ${if (repDelta >= 0) "+$repDelta" else "$repDelta"} İtibar)"
+        _judgePoints.value = nextJudgePoints
+        _appealsAffirmed.value = nextAffirmed
+        _appealsOverturned.value = nextOverturned
+
+        val minutesEntry = CourtMinutesEntry(
+            docketNumber = session.currentCase.docketNumber,
+            caseTitle = session.currentCase.title,
+            courtDivision = session.currentCase.courtDivision,
+            roleLabel = session.role.label,
+            verdictLabel = choice.label,
+            legalBasis = choice.legalBasis.ifBlank { session.currentCase.lawReference },
+            appellateOutcome = appellateOutcome,
+            netMoneyDelta = reward,
+            reputationDelta = repDelta,
+            simDay = _simDay.value
         )
+        val updatedArchive = (listOf(minutesEntry) + _courtMinutesArchive.value).take(12)
+        _courtMinutesArchive.value = updatedArchive
+
+        if (choice.worldIncomeDelta > 0L && appellateOutcome != AppellateOutcome.BOZULDU) {
+            _pendingBulkIncome.value += choice.worldIncomeDelta
+        }
+
+        val worldDeltaNote = if (choice.worldIncomeDelta > 0L && appellateOutcome != AppellateOutcome.BOZULDU) {
+            " · +${choice.worldIncomeDelta} ₺ pasif gelir kasasına işlendi"
+        } else ""
+        val feedbackText = "${choice.outcomeNote} [${appellateOutcome.label}: +$reward ₺ · ${if (repDelta >= 0) "+$repDelta" else "$repDelta"} İtibar$worldDeltaNote]"
+
+        _courthouseSession.value = session.copy(
+            trialStage = TrialStage.VERDICT,
+            selectedChoice = choice,
+            lastAppellateOutcome = appellateOutcome,
+            casesSolved = nextSolved,
+            judgePoints = nextJudgePoints,
+            appealsAffirmed = nextAffirmed,
+            appealsOverturned = nextOverturned,
+            verdictFeedback = feedbackText,
+            minutesArchive = updatedArchive
+        )
+
+        val previousRank = JudicialRank.forPoints(nextJudgePoints - earnedJudgePoints)
+        val newRank = JudicialRank.forPoints(nextJudgePoints)
+
         viewModelScope.launch {
             repository.updateProfileFields(
                 currentUserId,
@@ -4110,16 +4375,30 @@ class GameViewModel(
                     "funNeed" to (profile.funNeed + 12).coerceAtMost(100)
                 )
             )
-            showToast("Karar açıklandı! +$reward ₺ duruşma ödülü", if (choice.isFairVerdict) "#4F6F61" else "#C99A4E")
+            if (newRank != previousRank && session.role == CourthouseRole.HAKIM) {
+                showToast("Kürsü Terfisi: ${newRank.title}! ⚖️", "#8C6B32")
+            } else {
+                showToast(
+                    "${appellateOutcome.label} · +$reward ₺ duruşma zaptına işlendi",
+                    if (appellateOutcome == AppellateOutcome.BOZULDU) "#C83E3B" else "#4F6F61"
+                )
+            }
         }
     }
 
     fun nextCourtCase() {
-        val nextIdx = _solvedCasesCount.value % ISTANBUL_COURT_CASES.size
-        _courthouseSession.value = CourthouseSessionState(
-            currentCase = ISTANBUL_COURT_CASES[nextIdx],
-            casesSolved = _solvedCasesCount.value
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: PlayerProfile()
+        val docket = buildDynamicCourtCases(
+            profile = profile,
+            manuscripts = manuscripts.value,
+            ownedRealEstate = _ownedRealEstate.value,
+            ownedBusinesses = _ownedBusinesses.value,
+            simDay = _simDay.value
         )
+        val currentId = _courthouseSession.value?.currentCase?.id
+        val currentIdx = docket.indexOfFirst { it.id == currentId }
+        val nextCase = if (currentIdx >= 0) docket[(currentIdx + 1) % docket.size] else docket[_solvedCasesCount.value % docket.size]
+        _courthouseSession.value = buildCourthouseSession(profile, docket, nextCase)
     }
 
     fun treatAtHospital(isPremium: Boolean) {

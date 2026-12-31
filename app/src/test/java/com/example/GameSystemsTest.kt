@@ -5,17 +5,22 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.InkDreamsDatabase
 import com.example.data.local.LocalInkDreamsRepository
+import com.example.data.model.CourthouseSessionState
 import com.example.data.model.DistrictVenue
 import com.example.data.model.FurnitureKind
 import com.example.data.model.GenderIdentity
 import com.example.data.model.HOME_TIER_SPECS
 import com.example.data.model.ISTANBUL_COURT_CASES
+import com.example.data.model.JudicialRank
+import com.example.data.model.Manuscript
 import com.example.data.model.POOL_CENTER_X
 import com.example.data.model.POOL_HALF_W
 import com.example.data.model.PlacedFurniture
 import com.example.data.model.PlayerProfile
+import com.example.data.model.PublishingStage
 import com.example.data.model.SimCareer
 import com.example.data.model.VISUAL_NOVEL_STORIES
+import com.example.data.model.buildDynamicCourtCases
 import com.example.data.model.furnitureFrontSpot
 import com.example.data.model.furnitureHalfExtents
 import com.example.data.model.homeGridToWorld
@@ -167,5 +172,61 @@ class GameSystemsTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    fun `realistic courthouse cases generate dynamic lawsuits and compute preparation and rank`() {
+        ISTANBUL_COURT_CASES.forEach { c ->
+            assertTrue("Evidence missing for ${c.id}", c.evidenceItems.isNotEmpty())
+            assertTrue("Witnesses missing for ${c.id}", c.witnesses.isNotEmpty())
+            assertTrue("Witness questions missing for ${c.id}", c.witnesses.all { it.questions.isNotEmpty() })
+            assertTrue(c.courtDivision.isNotBlank())
+            assertTrue(c.lawReference.isNotBlank())
+        }
+
+        val profile = PlayerProfile(
+            id = "u_law",
+            userId = "u_law",
+            fullName = "Ahmet Yazar",
+            penName = "Ahmet",
+            spouseName = "Defne",
+            prenupSigned = false,
+            money = 5000L
+        )
+        val publishedBook = Manuscript(
+            id = "ms_1",
+            userId = "u_law",
+            title = "Moda Rüzgarı",
+            stage = PublishingStage.PUBLISHED.name,
+            copiesSold = 420
+        )
+        val docket = buildDynamicCourtCases(
+            profile = profile,
+            manuscripts = listOf(publishedBook),
+            ownedRealEstate = listOf("VILLA"),
+            ownedBusinesses = listOf("HOTELIER"),
+            simDay = 3
+        )
+        val personalCases = docket.filter { it.isPersonalPlayerCase }
+        assertEquals(4, personalCases.size)
+
+        val firstCase = docket.first()
+        val evIds = firstCase.evidenceItems.map { it.id }.toSet()
+        val qIds = firstCase.witnesses.flatMap { it.questions }.map { it.id }.toSet()
+        val session = CourthouseSessionState(
+            docketCases = docket,
+            currentCase = firstCase,
+            inspectedEvidenceIds = evIds,
+            askedQuestionIds = qIds,
+            lawyerHired = true
+        )
+        assertTrue(session.preparationScore >= 45)
+        assertTrue(session.discoveredContradictions >= 1)
+
+        assertEquals(JudicialRank.STAJYER, JudicialRank.forPoints(0))
+        assertEquals(JudicialRank.SULH, JudicialRank.forPoints(40))
+        assertEquals(JudicialRank.ASLIYE, JudicialRank.forPoints(100))
+        assertEquals(JudicialRank.AGIR_CEZA, JudicialRank.forPoints(190))
+        assertEquals(JudicialRank.YARGITAY, JudicialRank.forPoints(310))
     }
 }
