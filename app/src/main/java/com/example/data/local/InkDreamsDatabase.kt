@@ -1,0 +1,79 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+    entities = [
+        LocalAccountEntity::class,
+        ActiveSessionEntity::class,
+        PlayerProfileEntity::class,
+        ManuscriptEntity::class,
+        PlayerPresenceEntity::class,
+        ChatMessageEntity::class,
+        SocialEventEntity::class,
+        ShowcaseBookEntity::class,
+        HomeFurnitureEntity::class,
+        HomeWallEntity::class,
+        SimRelationshipEntity::class,
+        InventoryItemEntity::class
+    ],
+    version = 6,
+    exportSchema = false
+)
+abstract class InkDreamsDatabase : RoomDatabase() {
+    abstract fun dao(): InkDreamsDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: InkDreamsDatabase? = null
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE manuscripts ADD COLUMN contractYears INTEGER NOT NULL DEFAULT 3")
+                db.execSQL("ALTER TABLE manuscripts ADD COLUMN edition INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE manuscripts ADD COLUMN revisionRequired INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE manuscripts ADD COLUMN revisionNote TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE manuscripts ADD COLUMN signingEventDone INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE manuscripts ADD COLUMN pendingRoyalty INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE player_profiles ADD COLUMN gender TEXT NOT NULL DEFAULT 'WOMAN'")
+                db.execSQL("ALTER TABLE player_profiles ADD COLUMN bodyFrame TEXT NOT NULL DEFAULT 'FEMININE'")
+                db.execSQL("ALTER TABLE player_profiles ADD COLUMN clothingPreference TEXT NOT NULL DEFAULT 'EVERYTHING'")
+                db.execSQL("ALTER TABLE player_profiles ADD COLUMN facialHair TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE player_presences ADD COLUMN genderFrame TEXT NOT NULL DEFAULT 'FEMININE'")
+                db.execSQL("ALTER TABLE player_presences ADD COLUMN facialHair TEXT NOT NULL DEFAULT 'NONE'")
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_accounts ADD COLUMN preferredGender TEXT NOT NULL DEFAULT 'WOMAN'")
+                db.execSQL("ALTER TABLE player_profiles ADD COLUMN spouseMoney INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE player_profiles ADD COLUMN prenupSigned INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        fun getInstance(context: Context): InkDreamsDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    InkDreamsDatabase::class.java,
+                    "ink_and_dreams_local.db"
+                )
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
+            }
+        }
+    }
+}
