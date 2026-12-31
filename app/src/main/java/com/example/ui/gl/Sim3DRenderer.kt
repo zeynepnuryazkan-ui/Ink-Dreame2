@@ -94,11 +94,11 @@ class Sim3DRenderer(
         val isMasc = appearance.genderFrame == "MASCULINE"
         val hScale = appearance.bodyHeight.coerceIn(0.68f, 1.12f)
         val build = appearance.bodyBuild.coerceIn(0.88f, 1.18f)
-        val shW = (appearance.shoulderWidth * if (isMasc) 1.06f else if (isFem) 0.96f else 1.0f).coerceIn(0.90f, 1.18f)
+        val shW = (appearance.shoulderWidth * if (isMasc) 1.13f else if (isFem) 0.92f else 1.0f).coerceIn(0.88f, 1.24f)
         val faceR = appearance.faceRoundness.coerceIn(0.90f, 1.12f)
-        val chestW = 0.37f * build * shW
-        val hipW = 0.365f * build * (if (isFem) 1.04f else if (isMasc) 0.95f else 1.0f)
-        val waistW = maxOf(0.320f * build, minOf(chestW, hipW) * (if (isFem) 0.86f else 0.91f))
+        val chestW = (if (isMasc) 0.40f else 0.365f) * build * shW
+        val hipW = 0.365f * build * (if (isFem) 1.06f else if (isMasc) 0.92f else 1.0f)
+        val waistW = maxOf(0.295f * build, minOf(chestW, hipW) * (if (isFem) 0.79f else if (isMasc) 0.93f else 0.88f))
 
         // Soft grounded contact shadow beneath feet
         if (!isSleeping) {
@@ -346,10 +346,11 @@ class Sim3DRenderer(
         drawArm(vpMatrix, shoulderX, shoulderY, armSwingR, elbowBendR, outArmDeg, build, outfit, outfitDark, skin)
 
         // --- NECK & EXPRESSIVE HEAD (children of spineMat — locked straight to shoulders!) ---
+        val neckR = if (isMasc) 0.132f else if (isFem) 0.108f else 0.118f
         Matrix.translateM(neckMat, 0, spineMat, 0, 0f, 0.44f + breath, 0f)
         copyMat(partMat, neckMat)
         Matrix.translateM(partMat, 0, 0f, 0.055f, 0f)
-        Matrix.scaleM(partMat, 0, 0.118f * build, 0.145f, 0.112f * build)
+        Matrix.scaleM(partMat, 0, neckR * build, 0.145f, (neckR * 0.95f) * build)
         shader.drawMesh(meshes.cylinder, vpMatrix, partMat, skinShadow, specular = 0.12f)
 
         val headNodX = when {
@@ -370,21 +371,30 @@ class Sim3DRenderer(
         Matrix.rotateM(headMat, 0, headCounterPitch, 1f, 0f, 0f)
 
         // Stylized Sims 4 head silhouette (cleanly readable ~6.0 head-heights!)
-        val craniumW = 0.285f * faceR
-        val craniumH = 0.315f
+        val craniumW = (if (isMasc) 0.292f else 0.282f) * faceR
+        val craniumH = if (isMasc) 0.322f else 0.312f
         val craniumD = 0.275f
         copyMat(partMat, headMat)
         Matrix.scaleM(partMat, 0, craniumW, craniumH, craniumD)
         shader.drawMesh(meshes.sphere, vpMatrix, partMat, skin, specular = 0.16f)
 
-        // Soft cheek & jaw fullness
+        // Soft cheek & jaw fullness (more angular/squared jaw for masculine frame)
         copyMat(partMat, headMat)
         Matrix.translateM(partMat, 0, 0f, -0.072f, 0.022f)
-        Matrix.scaleM(partMat, 0, 0.205f * faceR, 0.155f, 0.205f)
-        shader.drawMesh(meshes.sphere, vpMatrix, partMat, skin, specular = 0.14f)
+        Matrix.scaleM(partMat, 0, (if (isMasc) 0.215f else 0.198f) * faceR, if (isMasc) 0.165f else 0.150f, if (isMasc) 0.215f else 0.200f)
+        shader.drawMesh(if (isMasc) meshes.capsule else meshes.sphere, vpMatrix, partMat, skin, specular = 0.14f)
 
-        // Gentle warm blush on cheeks (stronger when Happy / Flirty / Inspired)
-        val showBlush = mood == SimMood.FLIRTY || mood == SimMood.HAPPY || mood == SimMood.INSPIRED || mood == SimMood.ENERGIZED
+        if (isMasc) {
+            // Subtle squared chin contour for masculine silhouette
+            copyMat(partMat, headMat)
+            Matrix.translateM(partMat, 0, 0f, -0.105f, 0.078f)
+            Matrix.scaleM(partMat, 0, 0.115f * faceR, 0.068f, 0.088f)
+            shader.drawMesh(meshes.capsule, vpMatrix, partMat, skin, specular = 0.12f)
+        }
+
+        // Gentle warm blush on cheeks (feminine/androgynous or Flirty mood)
+        val showBlush = (!isMasc && (mood == SimMood.FLIRTY || mood == SimMood.HAPPY || mood == SimMood.INSPIRED || mood == SimMood.ENERGIZED)) ||
+            (isMasc && mood == SimMood.FLIRTY)
         if (showBlush) {
             for (side in floatArrayOf(-1f, 1f)) {
                 copyMat(partMat, headMat)
@@ -465,22 +475,25 @@ class Sim3DRenderer(
                 shader.drawMesh(meshes.sphere, vpMatrix, partMat, whiteCol, specular = 1.0f, emission = 0.65f)
 
                 // Upper eyelid / lash arch for crisp contrast
-                copyMat(partMat, headMat)
-                Matrix.translateM(partMat, 0, side * eyeX, eyeY + 0.020f, eyeZ + 0.008f)
-                Matrix.rotateM(partMat, 0, side * -6f, 0f, 0f, 1f)
-                Matrix.scaleM(partMat, 0, 0.056f, 0.012f, 0.018f)
-                shader.drawMesh(meshes.cube, vpMatrix, partMat, lashCol, specular = 0.1f)
+                if (!isMasc) {
+                    copyMat(partMat, headMat)
+                    Matrix.translateM(partMat, 0, side * eyeX, eyeY + 0.020f, eyeZ + 0.008f)
+                    Matrix.rotateM(partMat, 0, side * -6f, 0f, 0f, 1f)
+                    Matrix.scaleM(partMat, 0, 0.056f, 0.012f, 0.018f)
+                    shader.drawMesh(meshes.cube, vpMatrix, partMat, lashCol, specular = 0.1f)
+                }
             }
 
-            // Expressive arched Eyebrow
+            // Expressive arched Eyebrow (thicker & straighter for masculine frame)
             copyMat(partMat, headMat)
-            Matrix.translateM(partMat, 0, side * eyeX, eyeY + browYOffset, eyeZ + 0.008f)
-            Matrix.rotateM(partMat, 0, side * browTiltInner, 0f, 0f, 1f)
-            Matrix.scaleM(partMat, 0, 0.056f, 0.014f, 0.018f)
+            Matrix.translateM(partMat, 0, side * eyeX, eyeY + (if (isMasc) browYOffset - 0.004f else browYOffset), eyeZ + 0.009f)
+            Matrix.rotateM(partMat, 0, side * (if (isMasc) browTiltInner * 0.45f else browTiltInner), 0f, 0f, 1f)
+            Matrix.scaleM(partMat, 0, if (isMasc) 0.062f else 0.056f, if (isMasc) 0.018f else 0.013f, 0.018f)
             shader.drawMesh(meshes.cube, vpMatrix, partMat, hair, specular = 0.05f)
         }
 
         // --- EXPRESSIVE MOUTH (synced to mood, talking & sleeping!) ---
+        val activeLipCol = if (isMasc) skinShadow else lipCol
         val mouthW = when {
             mood == SimMood.HAPPY || mood == SimMood.INSPIRED || mood == SimMood.ENERGIZED -> 0.072f
             mood == SimMood.FLIRTY -> 0.064f
@@ -488,13 +501,13 @@ class Sim3DRenderer(
             isSleeping -> 0.044f
             else -> 0.060f
         }
-        val mouthH = if (isTalking) 0.022f + abs(sin(timeSec * 11f)) * 0.018f else 0.018f
+        val mouthH = if (isTalking) 0.022f + abs(sin(timeSec * 11f)) * 0.018f else if (isMasc) 0.015f else 0.018f
         val mouthTiltZ = if (mood == SimMood.FLIRTY) -6f else 0f
         copyMat(partMat, headMat)
         Matrix.translateM(partMat, 0, 0f, -0.074f, 0.123f)
         if (mouthTiltZ != 0f) Matrix.rotateM(partMat, 0, mouthTiltZ, 0f, 0f, 1f)
         Matrix.scaleM(partMat, 0, mouthW, mouthH, 0.022f)
-        shader.drawMesh(meshes.capsule, vpMatrix, partMat, if (isTalking && mouthH > 0.026f) mouthDarkCol else lipCol, specular = 0.28f)
+        shader.drawMesh(meshes.capsule, vpMatrix, partMat, if (isTalking && mouthH > 0.026f) mouthDarkCol else activeLipCol, specular = 0.28f)
 
         // Subtle smile corners for happy / inspired / energetic / flirty moods
         if (!isTalking && (mood == SimMood.HAPPY || mood == SimMood.INSPIRED || mood == SimMood.ENERGIZED || mood == SimMood.FLIRTY)) {
@@ -503,7 +516,7 @@ class Sim3DRenderer(
                 Matrix.translateM(partMat, 0, side * (mouthW * 0.42f), -0.067f, 0.121f)
                 Matrix.rotateM(partMat, 0, side * 26f, 0f, 0f, 1f)
                 Matrix.scaleM(partMat, 0, 0.022f, 0.012f, 0.016f)
-                shader.drawMesh(meshes.capsule, vpMatrix, partMat, lipCol, specular = 0.2f)
+                shader.drawMesh(meshes.capsule, vpMatrix, partMat, activeLipCol, specular = 0.2f)
             }
         } else if (!isTalking && (mood == SimMood.STRESSED || mood == SimMood.UNCOMFORTABLE)) {
             for (side in floatArrayOf(-1f, 1f)) {
@@ -511,7 +524,7 @@ class Sim3DRenderer(
                 Matrix.translateM(partMat, 0, side * (mouthW * 0.42f), -0.082f, 0.121f)
                 Matrix.rotateM(partMat, 0, side * -24f, 0f, 0f, 1f)
                 Matrix.scaleM(partMat, 0, 0.020f, 0.011f, 0.015f)
-                shader.drawMesh(meshes.capsule, vpMatrix, partMat, lipCol, specular = 0.2f)
+                shader.drawMesh(meshes.capsule, vpMatrix, partMat, activeLipCol, specular = 0.2f)
             }
         }
 

@@ -96,8 +96,14 @@ fun CharacterCreatorScreen(
     errorText: String?,
     onCreateProfile: (PlayerProfile) -> Unit
 ) {
-    var fullName by remember(initialDisplayName) { mutableStateOf(initialDisplayName.ifBlank { "Elif Yılmaz" }.take(40)) }
-    var penName by remember(fullName) { mutableStateOf(fullName.split(" ").firstOrNull().orEmpty().ifBlank { "Elif" }) }
+    val isInitialMan = initialGender == GenderIdentity.MAN
+    val defaultName = when {
+        initialDisplayName.isNotBlank() && initialDisplayName != "Yazar" -> initialDisplayName.take(40)
+        isInitialMan -> "Kerem Kaya"
+        else -> "Elif Yılmaz"
+    }
+    var fullName by remember(initialDisplayName, initialGender) { mutableStateOf(defaultName) }
+    var penName by remember(fullName) { mutableStateOf(fullName.split(" ").firstOrNull().orEmpty().ifBlank { if (isInitialMan) "Kerem" else "Elif" }) }
     var gender by remember(initialGender) { mutableStateOf(initialGender) }
     var bodyFrame by remember(initialGender) {
         mutableStateOf(
@@ -108,8 +114,16 @@ fun CharacterCreatorScreen(
             }
         )
     }
-    var clothingPreference by remember { mutableStateOf(ClothingPreference.EVERYTHING) }
-    var facialHair by remember { mutableStateOf("NONE") }
+    var clothingPreference by remember(initialGender) {
+        mutableStateOf(
+            when (initialGender) {
+                GenderIdentity.MAN -> ClothingPreference.MASCULINE
+                GenderIdentity.WOMAN -> ClothingPreference.FEMININE
+                else -> ClothingPreference.EVERYTHING
+            }
+        )
+    }
+    var facialHair by remember(initialGender) { mutableStateOf(if (isInitialMan) "STUBBLE" else "NONE") }
 
     var background by remember { mutableStateOf(LiteraryBackground.ROMANCI) }
     var aspiration by remember { mutableStateOf(SimAspiration.SOULMATE) }
@@ -119,18 +133,18 @@ fun CharacterCreatorScreen(
     }
 
     var skinTone by remember { mutableStateOf(SKIN_TONES[1]) }
-    var hairStyle by remember { mutableStateOf("WAVY") }
+    var hairStyle by remember(initialGender) { mutableStateOf(if (isInitialMan) "FADE" else "WAVY") }
     var hairColor by remember { mutableStateOf(HAIR_COLORS[1]) }
     var eyeColor by remember { mutableStateOf(EYE_COLORS[2]) }
-    var outfitStyle by remember { mutableStateOf("TRENCH") }
-    var outfitColor by remember { mutableStateOf(OUTFIT_COLORS[0]) }
+    var outfitStyle by remember(initialGender) { mutableStateOf(if (isInitialMan) "BLAZER" else "TRENCH") }
+    var outfitColor by remember(initialGender) { mutableStateOf(if (isInitialMan) OUTFIT_COLORS[2] else OUTFIT_COLORS[0]) }
     var glassesOn by remember { mutableStateOf(false) }
 
     // 3D Anatomical Body & Face Sliders
-    var bodyHeight by remember { mutableFloatStateOf(1.0f) }
+    var bodyHeight by remember(initialGender) { mutableFloatStateOf(if (isInitialMan) 1.04f else 0.98f) }
     var bodyBuild by remember { mutableFloatStateOf(1.0f) }
-    var shoulderWidth by remember { mutableFloatStateOf(1.0f) }
-    var faceRoundness by remember { mutableFloatStateOf(1.0f) }
+    var shoulderWidth by remember(initialGender) { mutableFloatStateOf(if (isInitialMan) 1.08f else 0.96f) }
+    var faceRoundness by remember(initialGender) { mutableFloatStateOf(if (isInitialMan) 0.96f else 1.02f) }
     var closeupFace by remember { mutableStateOf(false) }
 
     val appearance = remember(
@@ -288,17 +302,52 @@ fun CharacterCreatorScreen(
                         onClick = {
                             gender = g
                             when (g) {
-                                GenderIdentity.WOMAN -> bodyFrame = BodyFrame.FEMININE
-                                GenderIdentity.MAN -> bodyFrame = BodyFrame.MASCULINE
-                                GenderIdentity.NON_BINARY -> bodyFrame = BodyFrame.ANDROGYNOUS
-                                GenderIdentity.FLUID -> {}
+                                GenderIdentity.WOMAN -> {
+                                    bodyFrame = BodyFrame.FEMININE
+                                    clothingPreference = ClothingPreference.FEMININE
+                                    if (hairStyle in setOf("SHORT", "FADE")) hairStyle = "WAVY"
+                                    if (outfitStyle in setOf("BLAZER", "VEST", "SPORT")) outfitStyle = "TRENCH"
+                                    if (outfitColor.equals(OUTFIT_COLORS[2], ignoreCase = true)) outfitColor = OUTFIT_COLORS[0]
+                                    facialHair = "NONE"
+                                    bodyHeight = 0.98f
+                                    shoulderWidth = 0.96f
+                                    faceRoundness = 1.02f
+                                    if (fullName == "Kerem Kaya" || fullName == "Yazar") {
+                                        fullName = "Elif Yılmaz"
+                                        penName = "Elif"
+                                    }
+                                }
+                                GenderIdentity.MAN -> {
+                                    bodyFrame = BodyFrame.MASCULINE
+                                    clothingPreference = ClothingPreference.MASCULINE
+                                    if (hairStyle in setOf("WAVY", "LONG", "BUN", "BOB", "PONYTAIL")) hairStyle = "FADE"
+                                    if (outfitStyle in setOf("TRENCH", "DRESS", "BOHEMIAN")) outfitStyle = "BLAZER"
+                                    if (outfitColor.equals(OUTFIT_COLORS[0], ignoreCase = true)) outfitColor = OUTFIT_COLORS[2]
+                                    if (facialHair == "NONE") facialHair = "STUBBLE"
+                                    bodyHeight = 1.04f
+                                    shoulderWidth = 1.08f
+                                    faceRoundness = 0.96f
+                                    if (fullName == "Elif Yılmaz" || fullName == "Yazar") {
+                                        fullName = "Kerem Kaya"
+                                        penName = "Kerem"
+                                    }
+                                }
+                                GenderIdentity.NON_BINARY, GenderIdentity.FLUID -> {
+                                    bodyFrame = BodyFrame.ANDROGYNOUS
+                                    clothingPreference = ClothingPreference.EVERYTHING
+                                    facialHair = "NONE"
+                                    bodyHeight = 1.0f
+                                    shoulderWidth = 1.0f
+                                    faceRoundness = 1.0f
+                                }
                             }
                         },
                         label = { Text("${g.icon} ${g.label}") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = InkNavy,
                             selectedLabelColor = ParchmentLight
-                        )
+                        ),
+                        modifier = Modifier.testTag("gender_chip_${g.name.lowercase()}")
                     )
                 }
             }
