@@ -2941,6 +2941,10 @@ class GameViewModel(
 
     fun collectRoyaltyPayout(ms: Manuscript) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.careerEnum() != SimCareer.WRITER) {
+            showToast("Yazarlık dışındaki meslekler (Yazılım Mühendisliği vb.) telif geliri kazanamaz. Yalnızca mesai maaşı alırsınız!", "#D64545")
+            return
+        }
         val payout = ms.pendingRoyalty.toLong()
         if (payout <= 0L) return
         viewModelScope.launch {
