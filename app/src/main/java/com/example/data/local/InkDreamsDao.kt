@@ -147,4 +147,23 @@ interface InkDreamsDao {
 
     @Query("DELETE FROM inventory_items WHERE id = :itemId")
     suspend fun deleteInventoryItem(itemId: String)
+
+    // --- Saved Characters (Multi-Character CAS Slots) ---
+    @Query("SELECT * FROM saved_characters WHERE userId = :userId ORDER BY isActive DESC, updatedAtMs DESC")
+    fun observeSavedCharacters(userId: String): Flow<List<SavedCharacterEntity>>
+
+    @Query("SELECT * FROM saved_characters WHERE userId = :userId ORDER BY isActive DESC, updatedAtMs DESC")
+    suspend fun getSavedCharacters(userId: String): List<SavedCharacterEntity>
+
+    @Query("SELECT * FROM saved_characters WHERE id = :id LIMIT 1")
+    suspend fun getSavedCharacter(id: String): SavedCharacterEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSavedCharacter(character: SavedCharacterEntity)
+
+    @Query("DELETE FROM saved_characters WHERE id = :id")
+    suspend fun deleteSavedCharacter(id: String)
+
+    @Query("UPDATE saved_characters SET isActive = 0 WHERE userId = :userId")
+    suspend fun clearActiveCharacterFlag(userId: String)
 }

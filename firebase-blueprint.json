@@ -17,6 +17,7 @@
         "posX": { "type": "number", "description": "Last saved world X position." },
         "posZ": { "type": "number", "description": "Last saved world Z position." },
         "facing": { "type": "number", "description": "Last saved facing angle in radians." },
+        "appearanceJson": { "type": "string", "description": "Serialized 3D character appearance JSON (<= 2500 chars)." },
         "platform": { "type": "string", "enum": ["ANDROID", "WEB", "IOS"], "description": "Last active platform." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
@@ -77,10 +78,34 @@
         "spouseName": { "type": "string", "description": "Public spouse display name if married." },
         "genderFrame": { "type": "string", "description": "Avatar body frame key (FEMININE, MASCULINE, ANDROGYNOUS)." },
         "facialHair": { "type": "string", "description": "Avatar facial hair key." },
+        "appearanceJson": { "type": "string", "description": "Full 3D appearance JSON for identical multiplayer rendering." },
         "platform": { "type": "string", "enum": ["ANDROID", "WEB", "IOS"], "description": "Client platform badge." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server heartbeat timestamp (FieldValue.serverTimestamp())." }
       },
       "required": ["userId", "penName", "onlineActive", "posX", "posZ", "facing", "venueName", "platform", "updatedAt"]
+    },
+    "CloudSavedCharacter": {
+      "title": "CloudSavedCharacter",
+      "description": "Private synced custom 3D character slot belonging to an account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "slotName": { "type": "string", "description": "Character slot display name." },
+        "fullName": { "type": "string", "description": "Character full name." },
+        "penName": { "type": "string", "description": "Character pen/display name." },
+        "gender": { "type": "string", "description": "Gender identity key." },
+        "bodyFrame": { "type": "string", "description": "Body frame key." },
+        "clothingPreference": { "type": "string", "description": "Clothing preference key." },
+        "background": { "type": "string", "description": "Background key." },
+        "aspiration": { "type": "string", "description": "Aspiration key." },
+        "careerId": { "type": "string", "description": "Career key." },
+        "personalityTraits": { "type": "string", "description": "Comma-separated personality trait keys." },
+        "appearanceJson": { "type": "string", "description": "Serialized 3D appearance JSON (<= 2500 chars)." },
+        "isActive": { "type": "boolean", "description": "Whether this character is currently active." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "slotName", "fullName", "penName", "createdAt", "updatedAt"]
     },
     "ChatMessage": {
       "title": "ChatMessage",
@@ -149,6 +174,10 @@
     "/users/{userId}/manuscripts/{manuscriptId}": {
       "schema": { "$ref": "#/entities/CloudManuscript" },
       "description": "Private synced manuscripts belonging to the authenticated writer."
+    },
+    "/users/{userId}/characters/{characterId}": {
+      "schema": { "$ref": "#/entities/CloudSavedCharacter" },
+      "description": "Private synced multi-character slots belonging to the authenticated user."
     },
     "/presence/{userId}": {
       "schema": { "$ref": "#/entities/PlayerPresence" },

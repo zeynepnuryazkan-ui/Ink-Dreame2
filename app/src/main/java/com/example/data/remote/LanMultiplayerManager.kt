@@ -163,6 +163,7 @@ class LanMultiplayerManager(
             put("spouseName", presence.spouseName.take(60))
             put("genderFrame", presence.genderFrame.take(24))
             put("facialHair", presence.facialHair.take(24))
+            put("appearanceJson", presence.appearanceJson.take(2500))
         }.toString()
         broadcastRaw(json)
     }
@@ -296,6 +297,7 @@ class LanMultiplayerManager(
                         platform = PLATFORM_WIFI,
                         genderFrame = json.optString("genderFrame", "FEMININE").take(24),
                         facialHair = json.optString("facialHair", "NONE").take(24),
+                        appearanceJson = json.optString("appearanceJson", "").take(2500),
                         updatedAtMs = now
                     )
                     peerMap[remoteUserId] = presence

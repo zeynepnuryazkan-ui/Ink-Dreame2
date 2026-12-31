@@ -5,12 +5,15 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 class MeshBuffer(data: FloatArray) {
-    private val vertexCount = data.size / 6
+    val vertexCount: Int = data.size / 6
     private var vboId: Int = 0
     private val fallbackBuffer: FloatBuffer = ByteBuffer
         .allocateDirect(data.size * 4)
@@ -61,15 +64,33 @@ class MeshBuffer(data: FloatArray) {
 }
 
 class MeshLibrary {
+    // Existing world & furniture meshes preserved cleanly
     val cube = MeshBuffer(buildCube())
-    val sphere = MeshBuffer(buildSphere(stacks = 12, slices = 18))
-    val cylinder = MeshBuffer(buildCylinder(segments = 16))
-    val capsule = MeshBuffer(buildTaperedLimb(topR = 0.48f, botR = 0.48f, segments = 14))
-    val limbTapered = MeshBuffer(buildTaperedLimb(topR = 0.52f, botR = 0.34f, segments = 14))
-    val torsoMesh = MeshBuffer(buildTaperedLimb(topR = 0.54f, botR = 0.42f, segments = 16))
+    val sphere = MeshBuffer(buildSphere(stacks = 14, slices = 22))
+    val cylinder = MeshBuffer(buildCylinder(segments = 18))
+    val capsule = MeshBuffer(buildTaperedLimb(topR = 0.48f, botR = 0.48f, segments = 16))
+    val limbTapered = MeshBuffer(buildTaperedLimb(topR = 0.52f, botR = 0.34f, segments = 16))
+    val torsoMesh = MeshBuffer(buildTaperedLimb(topR = 0.54f, botR = 0.42f, segments = 18))
     val cone = MeshBuffer(buildCone(segments = 16))
     val octahedron = MeshBuffer(buildOctahedron())
     val ring = MeshBuffer(buildTorus(majorSegs = 20, minorSegs = 8, minorR = 0.12f))
+
+    // High-detail sculpted anatomical Sims 4-quality character & fashion meshes
+    val sculptedHead = MeshBuffer(buildSculptedHead(stacks = 22, slices = 28))
+    val sculptedJaw = MeshBuffer(buildSculptedJaw(stacks = 10, slices = 18))
+    val sculptedNeck = MeshBuffer(buildSculptedNeck(rings = 10, slices = 18))
+    val sculptedTorsoFem = MeshBuffer(buildSculptedTorso(feminine = true, rings = 18, slices = 24))
+    val sculptedTorsoMasc = MeshBuffer(buildSculptedTorso(feminine = false, rings = 18, slices = 24))
+    val sculptedPelvis = MeshBuffer(buildSculptedPelvis(rings = 14, slices = 22))
+    val anatomicalLimb = MeshBuffer(buildAnatomicalLimb(rings = 14, slices = 18))
+    val sculptedHand = MeshBuffer(buildSculptedHand())
+    val sculptedShoe = MeshBuffer(buildSculptedShoe())
+    val hairCurtainWave = MeshBuffer(buildHairCurtainWave(rings = 18, slices = 24))
+    val hairLock = MeshBuffer(buildHairLock(rings = 12, slices = 12))
+    val wideLegPant = MeshBuffer(buildWideLegPant(rings = 14, slices = 20))
+    val openCardigan = MeshBuffer(buildOpenCardigan(rings = 14, slices = 22))
+    val pleatedSkirt = MeshBuffer(buildPleatedSkirt(rings = 10, slices = 28))
+    val crossbodyBag = MeshBuffer(buildCrossbodyBag())
 
     fun uploadAll() {
         cube.uploadToGpu()
@@ -81,6 +102,21 @@ class MeshLibrary {
         cone.uploadToGpu()
         octahedron.uploadToGpu()
         ring.uploadToGpu()
+        sculptedHead.uploadToGpu()
+        sculptedJaw.uploadToGpu()
+        sculptedNeck.uploadToGpu()
+        sculptedTorsoFem.uploadToGpu()
+        sculptedTorsoMasc.uploadToGpu()
+        sculptedPelvis.uploadToGpu()
+        anatomicalLimb.uploadToGpu()
+        sculptedHand.uploadToGpu()
+        sculptedShoe.uploadToGpu()
+        hairCurtainWave.uploadToGpu()
+        hairLock.uploadToGpu()
+        wideLegPant.uploadToGpu()
+        openCardigan.uploadToGpu()
+        pleatedSkirt.uploadToGpu()
+        crossbodyBag.uploadToGpu()
     }
 }
 
@@ -116,20 +152,484 @@ private fun MutableList<Float>.pushQuadFlat(
     pushTriFlat(ax, ay, az, cx, cy, cz, dx, dy, dz)
 }
 
+private data class Vec3(val x: Float, val y: Float, val z: Float)
+
+/**
+ * Builds a closed smooth-normal parametric surface from (u in [0..1], v in [0..1])
+ * where v wraps smoothly around 2*PI. Uses area-weighted smooth vertex normals.
+ */
+private fun buildSmoothParametricClosed(
+    stacks: Int,
+    slices: Int,
+    eval: (u: Float, theta: Float) -> Vec3
+): FloatArray {
+    val rows = stacks + 1
+    val cols = slices
+    val pos = Array(rows) { r ->
+        val u = r.toFloat() / stacks
+        Array(cols) { c ->
+            val theta = (2.0 * PI * c / cols).toFloat()
+            eval(u, theta)
+        }
+    }
+    val accNorm = Array(rows) { Array(cols) { FloatArray(3) } }
+
+    fun addFaceNorm(r0: Int, c0: Int, r1: Int, c1: Int, r2: Int, c2: Int) {
+        val a = pos[r0][c0]
+        val b = pos[r1][c1]
+        val d = pos[r2][c2]
+        val ux = b.x - a.x; val uy = b.y - a.y; val uz = b.z - a.z
+        val vx = d.x - a.x; val vy = d.y - a.y; val vz = d.z - a.z
+        val nx = uy * vz - uz * vy
+        val ny = uz * vx - ux * vz
+        val nz = ux * vy - uy * vx
+        accNorm[r0][c0][0] += nx; accNorm[r0][c0][1] += ny; accNorm[r0][c0][2] += nz
+        accNorm[r1][c1][0] += nx; accNorm[r1][c1][1] += ny; accNorm[r1][c1][2] += nz
+        accNorm[r2][c2][0] += nx; accNorm[r2][c2][1] += ny; accNorm[r2][c2][2] += nz
+    }
+
+    for (r in 0 until stacks) {
+        for (c in 0 until cols) {
+            val cn = (c + 1) % cols
+            addFaceNorm(r, c, r + 1, c, r + 1, cn)
+            addFaceNorm(r, c, r + 1, cn, r, cn)
+        }
+    }
+
+    // Average pole normals cleanly across all slices
+    for (poleR in intArrayOf(0, stacks)) {
+        var sx = 0f; var sy = 0f; var sz = 0f
+        for (c in 0 until cols) {
+            sx += accNorm[poleR][c][0]
+            sy += accNorm[poleR][c][1]
+            sz += accNorm[poleR][c][2]
+        }
+        for (c in 0 until cols) {
+            accNorm[poleR][c][0] = sx
+            accNorm[poleR][c][1] = sy
+            accNorm[poleR][c][2] = sz
+        }
+    }
+
+    val out = ArrayList<Float>(stacks * cols * 6 * 6)
+    fun pushIdx(r: Int, c: Int) {
+        val p = pos[r][c]
+        val n = accNorm[r][c]
+        val len = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).coerceAtLeast(1e-6f)
+        out.pushV(p.x, p.y, p.z, n[0] / len, n[1] / len, n[2] / len)
+    }
+
+    for (r in 0 until stacks) {
+        for (c in 0 until cols) {
+            val cn = (c + 1) % cols
+            pushIdx(r, c); pushIdx(r + 1, c); pushIdx(r + 1, cn)
+            pushIdx(r, c); pushIdx(r + 1, cn); pushIdx(r, cn)
+        }
+    }
+    return out.toFloatArray()
+}
+
+private fun gauss(x: Float, center: Float, width: Float): Float {
+    val d = (x - center) / width
+    return exp((-d * d).toDouble()).toFloat()
+}
+
+/**
+ * Anatomically sculpted adult human head mesh in normalized [-0.5..0.5] bounds,
+ * front face pointing +Z: cranium dome, brow ridge, subtle orbital socket recess,
+ * sculpted zygomatic cheekbones, tapered cheek hollows, defined jawline & chin.
+ */
+private fun buildSculptedHead(stacks: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(stacks, slices) { u, theta ->
+        // u=0 top (+Y), u=1 chin (-Y). theta=0 -> +X, theta=PI/2 -> +Z (face)
+        val phi = (u * PI).toFloat()
+        val sp = sin(phi)
+        val cp = cos(phi)
+        val cx = cos(theta)
+        val sz = sin(theta)
+
+        var rx = 0.45f
+        var rz = 0.49f
+        // Narrower lower jaw/chin vs upper cranial vault
+        if (cp < 0f) {
+            val lower = (-cp).coerceIn(0f, 1f)
+            rx *= (1f - 0.34f * lower * lower)
+            rz *= (1f - 0.24f * lower * lower)
+        } else {
+            // Slight temple narrowing toward crown
+            rx *= (1f - 0.08f * cp * cp)
+        }
+
+        var x = sp * cx * rx
+        var y = cp * 0.50f
+        var z = sp * sz * rz
+
+        // Occipital fullness in back of skull (-Z)
+        if (sz < 0f) {
+            z -= (-sz) * gauss(cp, 0.12f, 0.45f) * 0.06f
+        }
+        // Facial plane sculpting (+Z hemisphere)
+        if (sz > 0f) {
+            // Brow ridge projection
+            z += sz * gauss(cp, 0.24f, 0.16f) * (1f - abs(cx) * 0.65f) * 0.045f
+            // Subtle eye socket depression just below brow
+            val eyePair = gauss(abs(cx), 0.36f, 0.22f)
+            z -= sz * eyePair * gauss(cp, 0.06f, 0.13f) * 0.032f
+            // Zygomatic cheekbone fullness
+            val cheekPair = gauss(abs(cx), 0.55f, 0.26f)
+            val cheekY = gauss(cp, -0.14f, 0.18f)
+            z += sz * cheekPair * cheekY * 0.045f
+            x += cx * cheekPair * cheekY * 0.024f
+            // Midface / maxilla support
+            z += sz * gauss(abs(cx), 0.0f, 0.32f) * gauss(cp, -0.22f, 0.20f) * 0.035f
+            // Chin projection & jawline taper
+            val chinMask = gauss(abs(cx), 0.0f, 0.38f) * gauss(cp, -0.74f, 0.22f)
+            z += sz * chinMask * 0.065f
+            y -= chinMask * 0.025f
+        }
+
+        Vec3(x, y, z)
+    }
+}
+
+private fun buildSculptedJaw(stacks: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(stacks, slices) { u, theta ->
+        val phi = (u * PI).toFloat()
+        val sp = sin(phi)
+        val cp = cos(phi)
+        val cx = cos(theta)
+        val sz = sin(theta)
+        val taper = if (cp < 0f) 1f - 0.28f * (-cp) else 1f
+        val x = sp * cx * 0.48f * taper
+        val y = cp * 0.46f
+        val z = sp * sz * 0.48f * (if (sz > 0f) 1.06f else 0.90f)
+        Vec3(x, y, z)
+    }
+}
+
+private fun buildSculptedNeck(rings: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(rings, slices) { u, theta ->
+        val y = 0.50f - u
+        val cap = when {
+            u < 0.08f -> sin((u / 0.08f) * (PI.toFloat() * 0.5f))
+            u > 0.92f -> sin(((1f - u) / 0.08f) * (PI.toFloat() * 0.5f))
+            else -> 1f
+        }
+        // Flared base into clavicles/traps + slight forward tilt curve
+        val baseFlare = 1f + 0.32f * u * u
+        val r = 0.36f * cap * baseFlare
+        val cx = cos(theta)
+        val sz = sin(theta)
+        val zShift = (0.5f - u) * 0.05f
+        Vec3(cx * r * 0.96f, y, sz * r * 0.92f + zShift)
+    }
+}
+
+private fun buildSculptedTorso(feminine: Boolean, rings: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(rings, slices) { u, theta ->
+        // u=0 top (collarbone, y=+0.5), u=1 bottom (waist/pelvis join, y=-0.5)
+        val y = 0.50f - u
+        val cap = when {
+            u < 0.06f -> sin((u / 0.06f) * (PI.toFloat() * 0.5f))
+            u > 0.94f -> sin(((1f - u) / 0.06f) * (PI.toFloat() * 0.5f))
+            else -> 1f
+        }
+        val cx = cos(theta)
+        val sz = sin(theta)
+
+        // Anatomical width & depth profile along torso height
+        val shoulderBand = gauss(u, 0.14f, 0.16f)
+        val chestBand = gauss(u, 0.34f, 0.18f)
+        val waistBand = gauss(u, 0.74f, 0.22f)
+        val lowerHipStart = gauss(u, 0.96f, 0.14f)
+
+        val widthFactor = if (feminine) {
+            0.38f + 0.12f * shoulderBand + 0.05f * chestBand - 0.11f * waistBand + 0.05f * lowerHipStart
+        } else {
+            0.42f + 0.15f * shoulderBand + 0.08f * chestBand - 0.07f * waistBand + 0.02f * lowerHipStart
+        }
+
+        var depthFactor = if (feminine) {
+            0.27f + 0.05f * chestBand - 0.04f * waistBand + 0.02f * lowerHipStart
+        } else {
+            0.30f + 0.07f * chestBand - 0.03f * waistBand + 0.01f * lowerHipStart
+        }
+
+        // Front chest/bust or pectoral sculpting (+Z)
+        var frontMod = 0f
+        if (sz > 0f) {
+            if (feminine) {
+                val bustSide = gauss(abs(cx), 0.34f, 0.30f)
+                frontMod = sz * gauss(u, 0.38f, 0.16f) * bustSide * 0.11f
+            } else {
+                val pecSide = gauss(abs(cx), 0.34f, 0.32f)
+                frontMod = sz * gauss(u, 0.30f, 0.16f) * pecSide * 0.06f
+            }
+        }
+        // Subtle spinal curve along back (-Z)
+        val backCurve = if (sz < 0f) (-sz) * gauss(u, 0.68f, 0.25f) * 0.04f else 0f
+
+        val x = cx * widthFactor * cap
+        val z = sz * depthFactor * cap + frontMod + backCurve
+        Vec3(x, y, z)
+    }
+}
+
+private fun buildSculptedPelvis(rings: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(rings, slices) { u, theta ->
+        val y = 0.50f - u
+        val cap = when {
+            u < 0.08f -> sin((u / 0.08f) * (PI.toFloat() * 0.5f))
+            u > 0.92f -> sin(((1f - u) / 0.08f) * (PI.toFloat() * 0.5f))
+            else -> 1f
+        }
+        val cx = cos(theta)
+        val sz = sin(theta)
+        val hipFull = gauss(u, 0.52f, 0.34f)
+        val rx = (0.36f + 0.15f * hipFull) * cap
+        var rz = (0.28f + 0.12f * hipFull) * cap
+        // Natural anatomical gluteal curve in back (-Z)
+        val glute = if (sz < 0f) (-sz) * gauss(u, 0.58f, 0.28f) * 0.085f else 0f
+        Vec3(cx * rx, y, sz * rz - glute)
+    }
+}
+
+/**
+ * Muscle-contoured anatomical limb (for thighs, calves, upper arms, forearms).
+ * Top is fuller, mid-upper has natural muscle belly, tapers cleanly to wrist/ankle.
+ */
+private fun buildAnatomicalLimb(rings: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(rings, slices) { u, theta ->
+        val y = 0.50f - u
+        val cap = when {
+            u < 0.08f -> sin((u / 0.08f) * (PI.toFloat() * 0.5f))
+            u > 0.92f -> sin(((1f - u) / 0.08f) * (PI.toFloat() * 0.5f))
+            else -> 1f
+        }
+        val muscleBelly = gauss(u, 0.30f, 0.28f) * 0.10f
+        val taper = (0.50f - 0.17f * u + muscleBelly) * cap
+        val cx = cos(theta)
+        val sz = sin(theta)
+        // Slight front-to-back anatomical cross-section (not a pure cylinder)
+        val backMuscle = if (sz < 0f) (-sz) * gauss(u, 0.34f, 0.22f) * 0.05f else 0f
+        Vec3(cx * taper * 0.96f, y, sz * taper * 1.04f - backMuscle)
+    }
+}
+
+/**
+ * Sculpted anatomical hand with tapered palm + thumb + grouped 4-finger silhouette.
+ */
+private fun buildSculptedHand(): FloatArray {
+    val v = mutableListOf<Float>()
+    fun addBox(cx: Float, cy: Float, cz: Float, sx: Float, sy: Float, sz: Float, rotZDeg: Float = 0f, rotXDeg: Float = 0f) {
+        val rz = (rotZDeg * PI / 180.0).toFloat()
+        val rx = (rotXDeg * PI / 180.0).toFloat()
+        val czr = cos(rz); val szr = sin(rz)
+        val cxr = cos(rx); val sxr = sin(rx)
+        fun xform(lx: Float, ly: Float, lz: Float): Vec3 {
+            val px = lx * sx
+            val py = ly * sy
+            val pz = lz * sz
+            // rotate X then Z
+            val y1 = py * cxr - pz * sxr
+            val z1 = py * sxr + pz * cxr
+            val x2 = px * czr - y1 * szr
+            val y2 = px * szr + y1 * czr
+            return Vec3(x2 + cx, y2 + cy, z1 + cz)
+        }
+        val h = 0.5f
+        val corners = arrayOf(
+            xform(-h, -h, h), xform(h, -h, h), xform(h, h, h), xform(-h, h, h),
+            xform(-h, -h, -h), xform(h, -h, -h), xform(h, h, -h), xform(-h, h, -h)
+        )
+        fun q(a: Int, b: Int, c: Int, d: Int) {
+            v.pushQuadFlat(
+                corners[a].x, corners[a].y, corners[a].z,
+                corners[b].x, corners[b].y, corners[b].z,
+                corners[c].x, corners[c].y, corners[c].z,
+                corners[d].x, corners[d].y, corners[d].z
+            )
+        }
+        q(0, 1, 2, 3); q(5, 4, 7, 6); q(1, 5, 6, 2); q(4, 0, 3, 7); q(3, 2, 6, 7); q(4, 5, 1, 0)
+    }
+    // Palm (centered slightly below wrist)
+    addBox(0f, -0.10f, 0f, 0.44f, 0.46f, 0.20f)
+    // 4 sculpted fingers with natural lengths (index, middle, ring, pinky)
+    addBox(-0.155f, -0.44f, 0.025f, 0.095f, 0.34f, 0.105f, rotXDeg = 8f)
+    addBox(-0.052f, -0.47f, 0.028f, 0.098f, 0.38f, 0.108f, rotXDeg = 10f)
+    addBox(0.052f, -0.45f, 0.025f, 0.095f, 0.35f, 0.105f, rotXDeg = 10f)
+    addBox(0.152f, -0.40f, 0.020f, 0.085f, 0.28f, 0.095f, rotXDeg = 12f)
+    // Anatomical thumb angled gently forward/outward
+    addBox(-0.26f, -0.18f, 0.09f, 0.105f, 0.27f, 0.115f, rotZDeg = -28f, rotXDeg = 18f)
+    return v.toFloatArray()
+}
+
+/**
+ * Sculpted modern shoe / sneaker silhouette with rounded toe box, raised tongue/vamp, and heel counter.
+ */
+private fun buildSculptedShoe(): FloatArray {
+    return buildSmoothParametricClosed(12, 20) { u, theta ->
+        // u=0 top collar, u=1 sole bottom
+        val phi = (u * PI).toFloat()
+        val sp = sin(phi)
+        val cp = cos(phi)
+        val cx = cos(theta)
+        val sz = sin(theta)
+
+        var x = sp * cx * 0.40f
+        var y = cp * 0.42f
+        var z = sp * sz * 0.48f
+
+        // Flatten sole cleanly on bottom (cp < -0.4)
+        if (y < -0.18f) {
+            y = -0.18f + (y + 0.18f) * 0.25f
+        }
+        // Elongate toe box forward (+Z) and narrow heel (-Z)
+        if (sz > 0f) {
+            z *= 1.18f
+            // Taper toe tip height smoothly
+            if (y > 0f) y *= (1f - 0.38f * sz * sz)
+        } else {
+            x *= 0.86f
+        }
+        Vec3(x, y, z)
+    }
+}
+
+/**
+ * Flowing wavy curtain hair panel (ideal for back hair & long layered waves with S-curve movement).
+ */
+private fun buildHairCurtainWave(rings: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(rings, slices) { u, theta ->
+        val y = 0.50f - u
+        val cap = when {
+            u < 0.06f -> sin((u / 0.06f) * (PI.toFloat() * 0.5f))
+            u > 0.86f -> sin(((1f - u) / 0.14f) * (PI.toFloat() * 0.5f))
+            else -> 1f
+        }
+        val cx = cos(theta)
+        val sz = sin(theta)
+        val wave = sin(u * 13.5f + cx * 2.2f) * 0.036f * u
+        val flare = 1f + 0.14f * sin(u * PI.toFloat() * 0.7f)
+        val rx = (0.46f * flare + wave) * cap
+        val rz = (0.34f * flare + wave * 0.75f) * cap
+        // Slight backward drape at bottom
+        val drapeZ = -0.08f * u * u
+        Vec3(cx * rx, y, sz * rz + drapeZ)
+    }
+}
+
+/**
+ * Tapered wavy lock / face-framing strand / braid segment.
+ */
+private fun buildHairLock(rings: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(rings, slices) { u, theta ->
+        val y = 0.50f - u
+        val taper = (1f - 0.52f * u * u) * when {
+            u < 0.08f -> sin((u / 0.08f) * (PI.toFloat() * 0.5f))
+            u > 0.90f -> sin(((1f - u) / 0.10f) * (PI.toFloat() * 0.5f))
+            else -> 1f
+        }
+        val cx = cos(theta)
+        val sz = sin(theta)
+        val waveX = sin(u * 10.5f) * 0.11f * u
+        val waveZ = cos(u * 8.5f) * 0.07f * u
+        Vec3(cx * 0.42f * taper + waveX, y, sz * 0.38f * taper + waveZ)
+    }
+}
+
+/**
+ * Relaxed wide-leg denim / trouser leg with gentle hip fit and flared hem drape.
+ */
+private fun buildWideLegPant(rings: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(rings, slices) { u, theta ->
+        val y = 0.50f - u
+        val cap = when {
+            u < 0.05f -> sin((u / 0.05f) * (PI.toFloat() * 0.5f))
+            u > 0.95f -> sin(((1f - u) / 0.05f) * (PI.toFloat() * 0.5f))
+            else -> 1f
+        }
+        val cx = cos(theta)
+        val sz = sin(theta)
+        val flare = 0.43f + 0.17f * u + sin(u * 18f) * 0.012f * u
+        Vec3(cx * flare * cap, y, sz * flare * 1.04f * cap)
+    }
+}
+
+/**
+ * Draped open knit cardigan / coat body leaving the front center open so a crop top/shirt shows underneath!
+ */
+private fun buildOpenCardigan(rings: Int, slices: Int): FloatArray {
+    val v = mutableListOf<Float>()
+    // Arc from +65 deg (front right edge) around back (-Z) to +115 deg? Wait:
+    // Front is +Z (theta = PI/2). So back is 3*PI/2.
+    // Sweep theta from 0.64*PI around back to 2.36*PI (leaves a 0.28*PI front V/U gap at +Z!).
+    val startTheta = (0.66 * PI).toFloat()
+    val endTheta = (2.34 * PI).toFloat()
+
+    fun eval(u: Float, s: Float, thick: Float): Vec3 {
+        val y = 0.50f - u
+        val theta = startTheta + (endTheta - startTheta) * s
+        val cx = cos(theta)
+        val sz = sin(theta)
+        val drape = 1f + 0.08f * u * u
+        val r = (0.49f * drape) + thick
+        return Vec3(cx * r * 1.05f, y, sz * r * 0.72f)
+    }
+
+    for (r in 0 until rings) {
+        val u1 = r.toFloat() / rings
+        val u2 = (r + 1).toFloat() / rings
+        for (c in 0 until slices) {
+            val s1 = c.toFloat() / slices
+            val s2 = (c + 1).toFloat() / slices
+            // Outer shell
+            val a = eval(u1, s1, 0.03f); val b = eval(u2, s1, 0.03f)
+            val d = eval(u2, s2, 0.03f); val e = eval(u1, s2, 0.03f)
+            v.pushQuadFlat(a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z, e.x, e.y, e.z)
+            // Inner lining
+            val ai = eval(u1, s1, -0.02f); val bi = eval(u2, s1, -0.02f)
+            val di = eval(u2, s2, -0.02f); val ei = eval(u1, s2, -0.02f)
+            v.pushQuadFlat(ei.x, ei.y, ei.z, di.x, di.y, di.z, bi.x, bi.y, bi.z, ai.x, ai.y, ai.z)
+        }
+    }
+    return v.toFloatArray()
+}
+
+private fun buildPleatedSkirt(rings: Int, slices: Int): FloatArray {
+    return buildSmoothParametricClosed(rings, slices) { u, theta ->
+        val y = 0.50f - u
+        val cap = when {
+            u < 0.05f -> sin((u / 0.05f) * (PI.toFloat() * 0.5f))
+            u > 0.94f -> sin(((1f - u) / 0.06f) * (PI.toFloat() * 0.5f))
+            else -> 1f
+        }
+        val pleat = sin(theta * 14f) * 0.028f * u
+        val flare = (0.36f + 0.24f * u + pleat) * cap
+        Vec3(cos(theta) * flare, y, sin(theta) * flare * 0.95f)
+    }
+}
+
+private fun buildCrossbodyBag(): FloatArray {
+    return buildSmoothParametricClosed(10, 16) { u, theta ->
+        val phi = (u * PI).toFloat()
+        val sp = sin(phi); val cp = cos(phi)
+        val cx = cos(theta); val sz = sin(theta)
+        val rx = 0.45f * (1f + 0.08f * max(0f, -cp))
+        val ry = 0.42f
+        val rz = 0.24f
+        Vec3(sp * cx * rx, cp * ry, sp * sz * rz)
+    }
+}
+
 private fun buildCube(): FloatArray {
     val v = mutableListOf<Float>()
     val h = 0.5f
-    // Front (+Z)
     v.pushQuadFlat(-h, -h, h, h, -h, h, h, h, h, -h, h, h)
-    // Back (-Z)
     v.pushQuadFlat(h, -h, -h, -h, -h, -h, -h, h, -h, h, h, -h)
-    // Right (+X)
     v.pushQuadFlat(h, -h, h, h, -h, -h, h, h, -h, h, h, h)
-    // Left (-X)
     v.pushQuadFlat(-h, -h, -h, -h, -h, h, -h, h, h, -h, h, -h)
-    // Top (+Y)
     v.pushQuadFlat(-h, h, h, h, h, h, h, h, -h, -h, h, -h)
-    // Bottom (-Y)
     v.pushQuadFlat(-h, -h, -h, h, -h, -h, h, -h, h, -h, -h, h)
     return v.toFloatArray()
 }
@@ -171,7 +671,6 @@ private fun buildCylinder(segments: Int): FloatArray {
         val c1 = cos(a1); val s1 = sin(a1)
         val c2 = cos(a2); val s2 = sin(a2)
 
-        // Side quad with smooth normals
         v.pushV(c1 * r, -h, s1 * r, c1, 0f, s1)
         v.pushV(c1 * r, h, s1 * r, c1, 0f, s1)
         v.pushV(c2 * r, h, s2 * r, c2, 0f, s2)
@@ -180,12 +679,10 @@ private fun buildCylinder(segments: Int): FloatArray {
         v.pushV(c2 * r, h, s2 * r, c2, 0f, s2)
         v.pushV(c2 * r, -h, s2 * r, c2, 0f, s2)
 
-        // Top cap
         v.pushV(0f, h, 0f, 0f, 1f, 0f)
         v.pushV(c2 * r, h, s2 * r, 0f, 1f, 0f)
         v.pushV(c1 * r, h, s1 * r, 0f, 1f, 0f)
 
-        // Bottom cap
         v.pushV(0f, -h, 0f, 0f, -1f, 0f)
         v.pushV(c1 * r, -h, s1 * r, 0f, -1f, 0f)
         v.pushV(c2 * r, -h, s2 * r, 0f, -1f, 0f)
@@ -194,7 +691,6 @@ private fun buildCylinder(segments: Int): FloatArray {
 }
 
 private fun buildTaperedLimb(topR: Float, botR: Float, segments: Int): FloatArray {
-    // Sculpted anatomical limb/torso segment in y in [-0.5, 0.5] with rounded top & bottom domes
     val v = mutableListOf<Float>()
     val rings = 8
     fun ringRadiusY(t: Int): Pair<Float, Float> {
@@ -229,7 +725,6 @@ private fun buildTaperedLimb(topR: Float, botR: Float, segments: Int): FloatArra
             v.pushV(c2 * r1, y1, s2 * r1, c2, ny1, s2)
         }
     }
-    // Close top & bottom
     for (i in 0 until segments) {
         val a1 = (2.0 * PI * i / segments).toFloat()
         val a2 = (2.0 * PI * (i + 1) / segments).toFloat()

@@ -7,6 +7,7 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.Manuscript
 import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
+import com.example.data.model.SavedCharacter
 import com.example.data.model.ShowcaseBook
 import com.example.data.model.SocialEvent
 import com.google.firebase.Firebase
@@ -51,6 +52,7 @@ data class CloudPresenceDoc(
     val spouseName: String = "",
     val genderFrame: String = "FEMININE",
     val facialHair: String = "NONE",
+    val appearanceJson: String = "",
     val platform: String = "ANDROID",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -76,6 +78,47 @@ data class CloudPresenceDoc(
             if (outfitStyle == "DRESS") "FEMININE" else if (outfitStyle == "VEST") "MASCULINE" else "FEMININE"
         },
         facialHair = facialHair.ifBlank { "NONE" },
+        appearanceJson = appearanceJson,
+        updatedAtMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudSavedCharacterDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val slotName: String = "Karakter",
+    val fullName: String = "",
+    val penName: String = "",
+    val gender: String = "WOMAN",
+    val bodyFrame: String = "FEMININE",
+    val clothingPreference: String = "EVERYTHING",
+    val background: String = "ROMANCI",
+    val aspiration: String = "BESTSELLER",
+    val careerId: String = "WRITER",
+    val personalityTraits: String = "",
+    val appearanceJson: String = "",
+    val isActive: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toModel(): SavedCharacter = SavedCharacter(
+        id = id,
+        userId = userId,
+        slotName = slotName,
+        fullName = fullName,
+        penName = penName,
+        gender = gender,
+        bodyFrame = bodyFrame,
+        clothingPreference = clothingPreference,
+        background = background,
+        aspiration = aspiration,
+        careerId = careerId,
+        personalityTraits = personalityTraits,
+        appearanceJson = appearanceJson,
+        isActive = isActive,
+        createdAtMs = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
         updatedAtMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis()
     )
 }
@@ -345,6 +388,7 @@ class CloudMultiplayerRepository(
                     "posX" to safePosX,
                     "posZ" to safePosZ,
                     "facing" to safeFacing,
+                    "appearanceJson" to profile.appearanceJson.take(2500),
                     "platform" to PLATFORM_ANDROID,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -363,6 +407,7 @@ class CloudMultiplayerRepository(
                     "posX" to safePosX,
                     "posZ" to safePosZ,
                     "facing" to safeFacing,
+                    "appearanceJson" to profile.appearanceJson.take(2500),
                     "platform" to PLATFORM_ANDROID,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -374,6 +419,93 @@ class CloudMultiplayerRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeSavedCharacters(): Flow<List<SavedCharacter>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/characters"
+        emitAll(
+            db.collection("users").document(uid).collection("characters")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        CloudSavedCharacterDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                        .map { it.toModel() }
+                        .sortedByDescending { it.updatedAtMs }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(ex, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun syncSavedCharacter(character: SavedCharacter): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/characters"
+        return try {
+            val uid = requireUserId()
+            val safeId = sanitizeDocId(character.id.ifBlank { "chr_${System.currentTimeMillis()}" })
+            val ref = db.collection("users").document(uid).collection("characters").document(safeId)
+            docPath = ref.path
+            val existingSnap = ref.get().await()
+            val common = mapOf<String, Any>(
+                "slotName" to character.slotName.trim().take(40).ifBlank { "Karakter" },
+                "fullName" to character.fullName.trim().take(60).ifBlank { "Elif Yılmaz" },
+                "penName" to character.penName.trim().take(60).ifBlank { "Elif" },
+                "gender" to character.gender.take(30).ifBlank { "WOMAN" },
+                "bodyFrame" to character.bodyFrame.take(30).ifBlank { "FEMININE" },
+                "clothingPreference" to character.clothingPreference.take(30).ifBlank { "EVERYTHING" },
+                "background" to character.background.take(40),
+                "aspiration" to character.aspiration.take(40),
+                "careerId" to character.careerId.take(40),
+                "personalityTraits" to character.personalityTraits.take(120),
+                "appearanceJson" to character.appearanceJson.take(2500),
+                "isActive" to character.isActive,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingSnap.exists()) {
+                ref.update(common).await()
+            } else {
+                ref.set(
+                    common + mapOf(
+                        "userId" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSavedCharacter(characterId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/characters"
+        return try {
+            val uid = requireUserId()
+            val safeId = sanitizeDocId(characterId)
+            val ref = db.collection("users").document(uid).collection("characters").document(safeId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
@@ -454,6 +586,7 @@ class CloudMultiplayerRepository(
                 "spouseName" to presence.spouseName.take(60),
                 "genderFrame" to presence.genderFrame.take(20).ifBlank { "FEMININE" },
                 "facialHair" to presence.facialHair.take(20).ifBlank { "NONE" },
+                "appearanceJson" to presence.appearanceJson.take(2500),
                 "platform" to PLATFORM_ANDROID,
                 "updatedAt" to FieldValue.serverTimestamp()
             )

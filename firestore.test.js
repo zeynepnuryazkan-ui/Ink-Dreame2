@@ -294,7 +294,7 @@ test("Multiplayer social_events enforce participant scoping and recipient-only a
     })
   );
 
-  // Presence supports genderFrame & facialHair
+  // Presence supports genderFrame & facialHair & appearanceJson
   await assertSucceeds(
     bobDb.collection("presence").doc(BOB_UID).set({
       userId: BOB_UID,
@@ -314,9 +314,58 @@ test("Multiplayer social_events enforce participant scoping and recipient-only a
       spouseName: "",
       genderFrame: "MASCULINE",
       facialHair: "STUBBLE",
+      appearanceJson: '{"topStyle":"BLAZER","bottomStyle":"WIDE_JEANS"}',
       platform: "ANDROID",
       updatedAt: past,
     })
   );
 });
+
+test("Multi-character subcollection enforces owner isolation, size caps, and updates", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 3000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("characters").doc("chr_1").set({
+      userId: ALICE_UID,
+      slotName: "Karakter 1",
+      fullName: "Elif Yılmaz",
+      penName: "Elif",
+      gender: "WOMAN",
+      bodyFrame: "FEMININE",
+      clothingPreference: "EVERYTHING",
+      background: "ROMANCI",
+      aspiration: "BESTSELLER",
+      careerId: "WRITER",
+      personalityTraits: "CREATIVE,BOOKWORM",
+      appearanceJson: '{"skinTone":"#F5E0CF","topStyle":"CARDIGAN_LAYER","bottomStyle":"WIDE_JEANS"}',
+      isActive: true,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("characters").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("characters").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("characters").doc("chr_1").delete());
+
+  // Oversized appearanceJson rejected (> 2500 chars)
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("characters").doc("chr_1").update({
+      appearanceJson: "x".repeat(2600),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Valid update and delete
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("characters").doc("chr_1").update({
+      isActive: false,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("characters").doc("chr_1").delete());
+});
+
 

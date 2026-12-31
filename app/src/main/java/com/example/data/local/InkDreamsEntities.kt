@@ -15,6 +15,7 @@ import com.example.data.model.PlacedFurniture
 import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
 import com.example.data.model.RoutineActivity
+import com.example.data.model.SavedCharacter
 import com.example.data.model.ShowcaseBook
 import com.example.data.model.SimAspiration
 import com.example.data.model.SimCareer
@@ -95,6 +96,7 @@ data class PlayerProfileEntity(
     val homeFloorStyle: String,
     val homeWallStyle: String,
     val homeTier: Int,
+    val appearanceJson: String = "",
     val lastSeenMs: Long,
     val createdAtMs: Long,
     val updatedAtMs: Long
@@ -149,6 +151,7 @@ data class PlayerProfileEntity(
         homeFloorStyle = homeFloorStyle,
         homeWallStyle = homeWallStyle,
         homeTier = homeTier,
+        appearanceJson = appearanceJson,
         lastSeenMs = lastSeenMs,
         createdAtMs = createdAtMs,
         updatedAtMs = updatedAtMs
@@ -204,6 +207,7 @@ fun PlayerProfile.toEntity(now: Long = System.currentTimeMillis()): PlayerProfil
     homeFloorStyle = homeFloorStyle.ifBlank { HomeFloorStyle.OAK_PARQUET.name },
     homeWallStyle = homeWallStyle.ifBlank { HomeWallStyle.WARM_PLASTER.name },
     homeTier = homeTier.coerceIn(1, 5),
+    appearanceJson = appearanceJson.take(2500),
     lastSeenMs = if (lastSeenMs > 0L) lastSeenMs else now,
     createdAtMs = if (createdAtMs > 0L) createdAtMs else now,
     updatedAtMs = now
@@ -518,6 +522,7 @@ data class PlayerPresenceEntity(
     val spouseName: String,
     val genderFrame: String = "FEMININE",
     val facialHair: String = "NONE",
+    val appearanceJson: String = "",
     val updatedAtMs: Long
 ) {
     fun toModel(): PlayerPresence = PlayerPresence(
@@ -539,6 +544,7 @@ data class PlayerPresenceEntity(
         spouseName = spouseName,
         genderFrame = genderFrame,
         facialHair = facialHair,
+        appearanceJson = appearanceJson,
         updatedAtMs = updatedAtMs
     )
 }
@@ -562,6 +568,7 @@ fun PlayerPresence.toEntity(now: Long = System.currentTimeMillis()): PlayerPrese
         spouseName = spouseName.take(50),
         genderFrame = genderFrame,
         facialHair = facialHair,
+        appearanceJson = appearanceJson.take(2500),
         updatedAtMs = now
     )
 
@@ -657,3 +664,64 @@ data class ShowcaseBookEntity(
         updatedAtMs = updatedAtMs
     )
 }
+
+@Entity(
+    tableName = "saved_characters",
+    indices = [Index(value = ["userId"])]
+)
+data class SavedCharacterEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val slotName: String,
+    val fullName: String,
+    val penName: String,
+    val gender: String,
+    val bodyFrame: String,
+    val clothingPreference: String,
+    val background: String,
+    val aspiration: String,
+    val careerId: String,
+    val personalityTraits: String,
+    val appearanceJson: String,
+    val isActive: Boolean,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+) {
+    fun toModel(): SavedCharacter = SavedCharacter(
+        id = id,
+        userId = userId,
+        slotName = slotName,
+        fullName = fullName,
+        penName = penName,
+        gender = gender,
+        bodyFrame = bodyFrame,
+        clothingPreference = clothingPreference,
+        background = background,
+        aspiration = aspiration,
+        careerId = careerId,
+        personalityTraits = personalityTraits,
+        appearanceJson = appearanceJson,
+        isActive = isActive,
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs
+    )
+}
+
+fun SavedCharacter.toEntity(now: Long = System.currentTimeMillis()): SavedCharacterEntity = SavedCharacterEntity(
+    id = id,
+    userId = userId,
+    slotName = slotName.trim().take(40).ifBlank { "Karakter" },
+    fullName = fullName.trim().take(50).ifBlank { "Elif Yılmaz" },
+    penName = penName.trim().take(50).ifBlank { "Elif" },
+    gender = gender.take(30),
+    bodyFrame = bodyFrame.take(30),
+    clothingPreference = clothingPreference.take(30),
+    background = background.take(40),
+    aspiration = aspiration.take(40),
+    careerId = careerId.take(40),
+    personalityTraits = personalityTraits.take(120),
+    appearanceJson = appearanceJson.take(2500),
+    isActive = isActive,
+    createdAtMs = if (createdAtMs > 0L) createdAtMs else now,
+    updatedAtMs = now
+)

@@ -41,6 +41,7 @@ service cloud.firestore {
              (!('posX' in data) || (data.posX is number && data.posX >= -200 && data.posX <= 200)) &&
              (!('posZ' in data) || (data.posZ is number && data.posZ >= -200 && data.posZ <= 200)) &&
              (!('facing' in data) || (data.facing is number && data.facing >= -200 && data.facing <= 200)) &&
+             (!('appearanceJson' in data) || (data.appearanceJson is string && data.appearanceJson.size() <= 2500)) &&
              (!('platform' in data) || isValidPlatform(data.platform)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -92,6 +93,25 @@ service cloud.firestore {
              (!('spouseName' in data) || (data.spouseName is string && data.spouseName.size() <= 60)) &&
              (!('genderFrame' in data) || (data.genderFrame is string && data.genderFrame.size() <= 20)) &&
              (!('facialHair' in data) || (data.facialHair is string && data.facialHair.size() <= 20)) &&
+             (!('appearanceJson' in data) || (data.appearanceJson is string && data.appearanceJson.size() <= 2500)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavedCharacter(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.slotName is string && data.slotName.size() >= 1 && data.slotName.size() <= 40 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 60 &&
+             data.penName is string && data.penName.size() >= 1 && data.penName.size() <= 60 &&
+             (!('gender' in data) || (data.gender is string && data.gender.size() <= 30)) &&
+             (!('bodyFrame' in data) || (data.bodyFrame is string && data.bodyFrame.size() <= 30)) &&
+             (!('clothingPreference' in data) || (data.clothingPreference is string && data.clothingPreference.size() <= 30)) &&
+             (!('background' in data) || (data.background is string && data.background.size() <= 40)) &&
+             (!('aspiration' in data) || (data.aspiration is string && data.aspiration.size() <= 40)) &&
+             (!('careerId' in data) || (data.careerId is string && data.careerId.size() <= 40)) &&
+             (!('personalityTraits' in data) || (data.personalityTraits is string && data.personalityTraits.size() <= 120)) &&
+             (!('appearanceJson' in data) || (data.appearanceJson is string && data.appearanceJson.size() <= 2500)) &&
+             (!('isActive' in data) || data.isActive is bool) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -135,7 +155,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'fullName', 'penName', 'money', 'reputation', 'readers',
                          'background', 'spouseName', 'homeTier', 'posX', 'posZ', 'facing',
-                         'platform', 'createdAt', 'updatedAt'
+                         'appearanceJson', 'platform', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidUserProfile(incoming());
 
@@ -148,7 +168,7 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'fullName', 'penName', 'money', 'reputation', 'readers',
                          'background', 'spouseName', 'homeTier', 'posX', 'posZ', 'facing',
-                         'platform', 'updatedAt'
+                         'appearanceJson', 'platform', 'updatedAt'
                        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -189,6 +209,41 @@ service cloud.firestore {
 
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(manuscriptId) && request.auth.uid == userId;
       }
+
+      // --- Collection 2B: Private Synced Multi-Character Slots ---
+      match /characters/{characterId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(characterId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(characterId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['userId', 'slotName', 'fullName', 'penName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'slotName', 'fullName', 'penName', 'gender', 'bodyFrame',
+                           'clothingPreference', 'background', 'aspiration', 'careerId',
+                           'personalityTraits', 'appearanceJson', 'isActive',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSavedCharacter(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(characterId) &&
+                         request.auth.uid == userId &&
+                         isValidSavedCharacter(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'slotName', 'fullName', 'penName', 'gender', 'bodyFrame',
+                           'clothingPreference', 'background', 'aspiration', 'careerId',
+                           'personalityTraits', 'appearanceJson', 'isActive',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(characterId) && request.auth.uid == userId;
+      }
     }
 
     // --- Collection 3: Cross-Platform Live Presence (Android <-> Web) ---
@@ -204,7 +259,7 @@ service cloud.firestore {
                          'userId', 'penName', 'onlineActive', 'posX', 'posZ', 'facing',
                          'venueName', 'seatedTyping', 'skinTone', 'hairStyle', 'hairColor',
                          'outfitStyle', 'outfitColor', 'glassesOn', 'spouseName',
-                         'genderFrame', 'facialHair', 'platform', 'updatedAt'
+                         'genderFrame', 'facialHair', 'appearanceJson', 'platform', 'updatedAt'
                        ]) &&
                        isValidPresence(incoming());
 
@@ -217,7 +272,7 @@ service cloud.firestore {
                          'penName', 'onlineActive', 'posX', 'posZ', 'facing',
                          'venueName', 'seatedTyping', 'skinTone', 'hairStyle', 'hairColor',
                          'outfitStyle', 'outfitColor', 'glassesOn', 'spouseName',
-                         'genderFrame', 'facialHair', 'platform', 'updatedAt'
+                         'genderFrame', 'facialHair', 'appearanceJson', 'platform', 'updatedAt'
                        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;

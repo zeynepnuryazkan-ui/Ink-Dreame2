@@ -20,9 +20,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HomeFurnitureEntity::class,
         HomeWallEntity::class,
         SimRelationshipEntity::class,
-        InventoryItemEntity::class
+        InventoryItemEntity::class,
+        SavedCharacterEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class InkDreamsDatabase : RoomDatabase() {
@@ -62,6 +63,37 @@ abstract class InkDreamsDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE player_profiles ADD COLUMN appearanceJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE player_presences ADD COLUMN appearanceJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `saved_characters` (
+                        `id` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `slotName` TEXT NOT NULL,
+                        `fullName` TEXT NOT NULL,
+                        `penName` TEXT NOT NULL,
+                        `gender` TEXT NOT NULL,
+                        `bodyFrame` TEXT NOT NULL,
+                        `clothingPreference` TEXT NOT NULL,
+                        `background` TEXT NOT NULL,
+                        `aspiration` TEXT NOT NULL,
+                        `careerId` TEXT NOT NULL,
+                        `personalityTraits` TEXT NOT NULL,
+                        `appearanceJson` TEXT NOT NULL,
+                        `isActive` INTEGER NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_saved_characters_userId` ON `saved_characters` (`userId`)")
+            }
+        }
+
         fun getInstance(context: Context): InkDreamsDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -69,7 +101,7 @@ abstract class InkDreamsDatabase : RoomDatabase() {
                     InkDreamsDatabase::class.java,
                     "ink_and_dreams_local.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

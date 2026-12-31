@@ -32,6 +32,7 @@ import com.example.data.model.VehicleState
 import com.example.data.model.WallOrientation
 import com.example.data.model.WallVisibilityMode
 import com.example.data.model.homeGridToWorld
+import com.example.data.model.toAppearanceParams
 import com.example.data.model.wallEdgeWorldCenter
 import com.example.data.model.worldToHomeGrid
 import javax.microedition.khronos.egl.EGLConfig
@@ -270,21 +271,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         // 4b. Live Other Writers & Players in Istanbul (Real-time 3D Presence)
         for (other in snap.onlineOthers) {
             if (other.userId == snap.profile.userId || other.userId.startsWith("npc_")) continue
-            val otherAppear = SimAppearanceParams(
-                skinTone = other.skinTone,
-                hairStyle = other.hairStyle,
-                hairColor = other.hairColor,
-                eyeColor = "#3B2D22",
-                outfitStyle = other.outfitStyle,
-                outfitColor = other.outfitColor,
-                glassesOn = other.glassesOn,
-                bodyHeight = 1.0f,
-                bodyBuild = 1.0f,
-                shoulderWidth = 1.0f,
-                faceRoundness = 1.0f,
-                genderFrame = other.genderFrame,
-                facialHair = other.facialHair
-            )
+            val otherAppear = other.toAppearanceParams()
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,
                 x = other.posX.toFloat(),
@@ -309,21 +296,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         val inCarCabin = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
         if (!snap.isBuildMode && !inCarCabin) {
             val p = snap.profile
-            val playerAppear = SimAppearanceParams(
-                skinTone = p.skinTone,
-                hairStyle = p.hairStyle,
-                hairColor = p.hairColor,
-                eyeColor = p.eyeColor,
-                outfitStyle = p.outfitStyle,
-                outfitColor = p.outfitColor,
-                glassesOn = p.glassesOn,
-                bodyHeight = p.bodyHeight,
-                bodyBuild = p.bodyBuild,
-                shoulderWidth = p.shoulderWidth,
-                faceRoundness = p.faceRoundness,
-                genderFrame = p.bodyFrame,
-                facialHair = p.facialHair
-            )
+            val playerAppear = p.toAppearanceParams()
             val playerY = if (snap.activeVehicleKind == VehicleKind.FERRY) 1.88f + snap.activeVehicleBob else 0.05f
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,

@@ -742,6 +742,7 @@ data class PlayerProfile(
     val homeFloorStyle: String = HomeFloorStyle.OAK_PARQUET.name,
     val homeWallStyle: String = HomeWallStyle.WARM_PLASTER.name,
     val homeTier: Int = 1,
+    val appearanceJson: String = "",
     val lastSeenMs: Long = 0L,
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis()
@@ -934,6 +935,7 @@ data class PlayerPresence(
     val platform: String = "",
     val genderFrame: String = "FEMININE",
     val facialHair: String = "NONE",
+    val appearanceJson: String = "",
     val updatedAtMs: Long = System.currentTimeMillis()
 )
 

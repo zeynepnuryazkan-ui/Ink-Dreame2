@@ -39,6 +39,7 @@ import com.example.data.model.PublishingStage
 import com.example.data.model.RingOption
 import com.example.data.model.RoomPreset
 import com.example.data.model.RoutineActivity
+import com.example.data.model.SavedCharacter
 import com.example.data.model.ShowcaseBook
 import com.example.data.model.SignableAuthor
 import com.example.data.model.SimAspiration
@@ -106,6 +107,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -138,7 +140,8 @@ enum class ActivePanel {
     PHARMACY,
     CINEMA,
     VISUAL_NOVEL,
-    EXPANSION
+    EXPANSION,
+    CHARACTER_STUDIO
 }
 
 enum class HudDrawerTab(val label: String) {
@@ -224,6 +227,10 @@ class GameViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val manuscripts: StateFlow<List<Manuscript>> = repository.observeManuscripts(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val savedCharacters: StateFlow<List<SavedCharacter>> = repository.observeSavedCharacters(currentUserId)
         .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -624,6 +631,24 @@ class GameViewModel(
                         }
                     }
                 }
+            }
+        }
+        cloudRepository?.let { cloud ->
+            viewModelScope.launch {
+                cloud.observeSavedCharacters()
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        Log.w(TAG, "Cloud saved characters stream warning", firestoreError ?: error)
+                        emit(emptyList())
+                    }
+                    .collect { cloudChars ->
+                        for (ch in cloudChars) {
+                            repository.upsertSavedCharacterFromCloud(ch)
+                        }
+                    }
             }
         }
         observeInitialProfileLoad()
@@ -2729,6 +2754,11 @@ class GameViewModel(
             }.onSuccess {
                 showToast("Yeni hayatına hoş geldin, ${profile.penName}!", "#4F6F61")
                 cloudRepository?.syncUserProfile(profile, _playerX.value, _playerZ.value, _playerFacing.value)
+                repository.observeSavedCharacters(currentUserId).first().forEach { ch ->
+                    cloudRepository?.syncSavedCharacter(ch)
+                }
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
                 repository.createManuscript(
                     Manuscript(
                         userId = currentUserId,
@@ -2743,6 +2773,92 @@ class GameViewModel(
                         coverHex = "#A84A35"
                     )
                 )
+            }
+        }
+    }
+
+    fun saveEditedCharacter(edited: PlayerProfile) {
+        viewModelScope.launch {
+            _isCreatingCharacter.value = true
+            _creatorError.value = null
+            val res = repository.updateCharacterAppearance(currentUserId, edited)
+            _isCreatingCharacter.value = false
+            res.onFailure {
+                _creatorError.value = it.localizedMessage ?: "Karakter kaydedilemedi."
+                showToast(_creatorError.value ?: "Hata", "#B34B3D")
+            }.onSuccess { savedChar ->
+                _activePanel.value = ActivePanel.NONE
+                showToast("${savedChar.penName} görünümü kaydedildi!", "#4F6F61")
+                val latestProfile = repository.observeProfile(currentUserId).first() ?: edited
+                cloudRepository?.syncSavedCharacter(savedChar)
+                cloudRepository?.syncUserProfile(latestProfile, _playerX.value, _playerZ.value, _playerFacing.value)
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            }
+        }
+    }
+
+    fun createNewCharacterSlot(newProfile: PlayerProfile) {
+        viewModelScope.launch {
+            _isCreatingCharacter.value = true
+            _creatorError.value = null
+            val res = repository.createNewCharacterSlot(currentUserId, newProfile)
+            _isCreatingCharacter.value = false
+            res.onFailure {
+                _creatorError.value = it.localizedMessage ?: "Yeni karakter oluşturulamadı."
+                showToast(_creatorError.value ?: "Hata", "#B34B3D")
+            }.onSuccess { newChar ->
+                _activePanel.value = ActivePanel.NONE
+                showToast("${newChar.penName} (${newChar.slotName}) oluşturuldu!", "#2F6E7E")
+                val latestProfile = repository.observeProfile(currentUserId).first() ?: newProfile
+                repository.observeSavedCharacters(currentUserId).first().forEach { ch ->
+                    cloudRepository?.syncSavedCharacter(ch)
+                }
+                cloudRepository?.syncUserProfile(latestProfile, _playerX.value, _playerZ.value, _playerFacing.value)
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            }
+        }
+    }
+
+    fun switchCharacterSlot(characterId: String) {
+        viewModelScope.launch {
+            val res = repository.switchActiveCharacter(currentUserId, characterId)
+            res.onFailure {
+                showToast(it.localizedMessage ?: "Karaktere geçilemedi.", "#B34B3D")
+            }.onSuccess { switched ->
+                _activePanel.value = ActivePanel.NONE
+                showToast("${switched.penName} karakterine geçildi!", "#2F6E7E")
+                val latestProfile = repository.observeProfile(currentUserId).first()
+                repository.observeSavedCharacters(currentUserId).first().forEach { ch ->
+                    cloudRepository?.syncSavedCharacter(ch)
+                }
+                if (latestProfile != null) {
+                    cloudRepository?.syncUserProfile(latestProfile, _playerX.value, _playerZ.value, _playerFacing.value)
+                }
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            }
+        }
+    }
+
+    fun deleteCharacterSlot(characterId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteSavedCharacter(currentUserId, characterId)
+            res.onFailure {
+                showToast(it.localizedMessage ?: "Karakter silinemedi.", "#B34B3D")
+            }.onSuccess {
+                showToast("Karakter yuvası silindi.", "#9E5146")
+                cloudRepository?.deleteSavedCharacter(characterId)
+                repository.observeSavedCharacters(currentUserId).first().forEach { ch ->
+                    cloudRepository?.syncSavedCharacter(ch)
+                }
+                val latestProfile = repository.observeProfile(currentUserId).first()
+                if (latestProfile != null) {
+                    cloudRepository?.syncUserProfile(latestProfile, _playerX.value, _playerZ.value, _playerFacing.value)
+                }
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
             }
         }
     }
@@ -3257,7 +3373,7 @@ class GameViewModel(
         } else "Kadıköy · Moda"
     }
 
-    private fun syncCloudPresenceIfNeeded(nowMs: Long) {
+    private fun syncCloudPresenceIfNeeded(nowMs: Long, force: Boolean = false) {
         val cloud = cloudRepository ?: return
         if (isSigningOut) return
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
@@ -3265,7 +3381,7 @@ class GameViewModel(
         val pz = _playerZ.value
         val moved = lastCloudPosX.isNaN() || hypot(px - lastCloudPosX, pz - lastCloudPosZ) >= 0.9f
         val elapsed = nowMs - lastCloudPresenceSyncMs
-        if (elapsed >= 4500L && (moved || elapsed >= 18_000L)) {
+        if (force || (elapsed >= 4500L && (moved || elapsed >= 18_000L))) {
             lastCloudPresenceSyncMs = nowMs
             lastCloudPosX = px
             lastCloudPosZ = pz
@@ -3294,10 +3410,11 @@ class GameViewModel(
                         spouseName = profile.spouseName,
                         platform = CloudMultiplayerRepository.PLATFORM_ANDROID,
                         genderFrame = profile.bodyFrame,
-                        facialHair = profile.facialHair
+                        facialHair = profile.facialHair,
+                        appearanceJson = profile.appearanceJson.take(2500)
                     )
                 )
-                if (nowMs - lastCloudProfileSyncMs >= 45_000L) {
+                if (force || nowMs - lastCloudProfileSyncMs >= 45_000L) {
                     lastCloudProfileSyncMs = nowMs
                     cloud.syncUserProfile(profile, px, pz, facing)
                 }
@@ -3305,7 +3422,7 @@ class GameViewModel(
         }
     }
 
-    private fun syncLanPresenceIfNeeded(nowMs: Long) {
+    private fun syncLanPresenceIfNeeded(nowMs: Long, force: Boolean = false) {
         val lan = lanManager ?: return
         if (isSigningOut) return
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
@@ -3313,7 +3430,7 @@ class GameViewModel(
         val pz = _playerZ.value
         val moved = lastLanPosX.isNaN() || hypot(px - lastLanPosX, pz - lastLanPosZ) >= 0.45f
         val elapsed = nowMs - lastLanPresenceSyncMs
-        if (elapsed >= 1200L && (moved || elapsed >= 3500L)) {
+        if (force || (elapsed >= 1200L && (moved || elapsed >= 3500L))) {
             lastLanPresenceSyncMs = nowMs
             lastLanPosX = px
             lastLanPosZ = pz
@@ -3338,6 +3455,7 @@ class GameViewModel(
                     platform = LanMultiplayerManager.PLATFORM_WIFI,
                     genderFrame = profile.bodyFrame,
                     facialHair = profile.facialHair,
+                    appearanceJson = profile.appearanceJson.take(2500),
                     updatedAtMs = nowMs
                 )
             )

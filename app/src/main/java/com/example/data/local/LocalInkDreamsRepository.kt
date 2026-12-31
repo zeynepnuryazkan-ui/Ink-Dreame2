@@ -14,12 +14,15 @@ import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
 import com.example.data.model.RoutineActivity
 import com.example.data.model.SIGNABLE_AUTHORS
+import com.example.data.model.SavedCharacter
 import com.example.data.model.ShowcaseBook
 import com.example.data.model.SimNpcState
 import com.example.data.model.SimRole
 import com.example.data.model.SocialEvent
 import com.example.data.model.WallKind
 import com.example.data.model.WallOrientation
+import com.example.data.model.appearanceFromJson
+import com.example.data.model.toAppearanceParams
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -362,6 +365,20 @@ class LocalInkDreamsRepository(
     fun observeProfile(userId: String): Flow<PlayerProfile?> =
         dao.observeProfile(userId).map { it?.toModel() }
 
+    fun observeSavedCharacters(userId: String): Flow<List<SavedCharacter>> =
+        dao.observeSavedCharacters(userId).map { list -> list.map { it.toModel() } }
+
+    suspend fun upsertSavedCharacterFromCloud(ch: SavedCharacter): Result<Unit> {
+        return try {
+            dao.upsertSavedCharacter(ch.toEntity(ch.updatedAtMs))
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun createProfile(profile: PlayerProfile): Result<Unit> {
         return try {
             ensureWorldSeeded()
@@ -370,13 +387,249 @@ class LocalInkDreamsRepository(
                 id = profile.userId,
                 fullName = profile.fullName.trim().take(50).ifBlank { "Elif Yılmaz" },
                 penName = profile.penName.trim().take(50).ifBlank { "Elif" },
+                appearanceJson = profile.appearanceJson.ifBlank { profile.toAppearanceParams().toJsonString() }.take(2500),
                 lastSeenMs = now,
                 createdAtMs = now,
                 updatedAtMs = now
             )
             dao.upsertProfile(sanitized.toEntity(now))
+            val existingChars = dao.getSavedCharacters(sanitized.userId)
+            if (existingChars.isEmpty()) {
+                val charId = "chr_${sanitized.userId.take(10)}_${now}"
+                dao.upsertSavedCharacter(
+                    SavedCharacter(
+                        id = charId,
+                        userId = sanitized.userId,
+                        slotName = "Karakter 1",
+                        fullName = sanitized.fullName,
+                        penName = sanitized.penName,
+                        gender = sanitized.gender,
+                        bodyFrame = sanitized.bodyFrame,
+                        clothingPreference = sanitized.clothingPreference,
+                        background = sanitized.background,
+                        aspiration = sanitized.aspiration,
+                        careerId = sanitized.careerId,
+                        personalityTraits = sanitized.personalityTraits,
+                        appearanceJson = sanitized.appearanceJson,
+                        isActive = true,
+                        createdAtMs = now,
+                        updatedAtMs = now
+                    ).toEntity(now)
+                )
+            }
             ensureStarterHomeSeeded(sanitized.userId)
             ensureSimRelationshipsSeeded(sanitized.userId)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCharacterAppearance(userId: String, edited: PlayerProfile): Result<SavedCharacter> {
+        return try {
+            val current = dao.getProfile(userId)
+                ?: return Result.failure(IllegalStateException("Sim profili bulunamadı."))
+            val now = System.currentTimeMillis()
+            val json = edited.appearanceJson.ifBlank { edited.toAppearanceParams().toJsonString() }.take(2500)
+            val cleanFull = edited.fullName.trim().take(50).ifBlank { current.fullName }
+            val cleanPen = edited.penName.trim().take(50).ifBlank { current.penName }
+
+            val updatedProfile = current.copy(
+                fullName = cleanFull,
+                penName = cleanPen,
+                gender = edited.gender,
+                bodyFrame = edited.bodyFrame,
+                clothingPreference = edited.clothingPreference,
+                facialHair = edited.facialHair,
+                personalityTraits = edited.personalityTraits.ifBlank { current.personalityTraits },
+                bodyHeight = edited.bodyHeight.coerceIn(0.68f, 1.16f),
+                bodyBuild = edited.bodyBuild.coerceIn(0.82f, 1.24f),
+                shoulderWidth = edited.shoulderWidth.coerceIn(0.84f, 1.24f),
+                faceRoundness = edited.faceRoundness.coerceIn(0.86f, 1.16f),
+                skinTone = edited.skinTone,
+                hairStyle = edited.hairStyle,
+                hairColor = edited.hairColor,
+                eyeColor = edited.eyeColor,
+                outfitStyle = edited.outfitStyle,
+                outfitColor = edited.outfitColor,
+                glassesOn = edited.glassesOn,
+                appearanceJson = json,
+                updatedAtMs = now
+            )
+            dao.upsertProfile(updatedProfile)
+
+            val slots = dao.getSavedCharacters(userId)
+            val activeSlot = slots.firstOrNull { it.isActive } ?: slots.firstOrNull()
+            val savedEntity = if (activeSlot != null) {
+                activeSlot.copy(
+                    fullName = cleanFull,
+                    penName = cleanPen,
+                    gender = edited.gender,
+                    bodyFrame = edited.bodyFrame,
+                    clothingPreference = edited.clothingPreference,
+                    personalityTraits = updatedProfile.personalityTraits,
+                    appearanceJson = json,
+                    isActive = true,
+                    updatedAtMs = now
+                )
+            } else {
+                SavedCharacter(
+                    id = "chr_${now}_${UUID.randomUUID().toString().take(6)}",
+                    userId = userId,
+                    slotName = "Karakter 1",
+                    fullName = cleanFull,
+                    penName = cleanPen,
+                    gender = edited.gender,
+                    bodyFrame = edited.bodyFrame,
+                    clothingPreference = edited.clothingPreference,
+                    background = updatedProfile.background,
+                    aspiration = updatedProfile.aspiration,
+                    careerId = updatedProfile.careerId,
+                    personalityTraits = updatedProfile.personalityTraits,
+                    appearanceJson = json,
+                    isActive = true,
+                    createdAtMs = now,
+                    updatedAtMs = now
+                ).toEntity(now)
+            }
+            dao.upsertSavedCharacter(savedEntity)
+            Result.success(savedEntity.toModel())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createNewCharacterSlot(
+        userId: String,
+        profile: PlayerProfile,
+        slotName: String = ""
+    ): Result<SavedCharacter> {
+        return try {
+            val current = dao.getProfile(userId)
+                ?: return Result.failure(IllegalStateException("Sim profili bulunamadı."))
+            val now = System.currentTimeMillis()
+            val existingCount = dao.getSavedCharacters(userId).size
+            val cleanFull = profile.fullName.trim().take(50).ifBlank { "Yeni Karakter" }
+            val cleanPen = profile.penName.trim().take(50).ifBlank { cleanFull }
+            val json = profile.appearanceJson.ifBlank { profile.toAppearanceParams().toJsonString() }.take(2500)
+            val newId = "chr_${now}_${UUID.randomUUID().toString().take(6)}"
+
+            dao.clearActiveCharacterFlag(userId)
+            val newChar = SavedCharacter(
+                id = newId,
+                userId = userId,
+                slotName = slotName.trim().ifBlank { "Karakter ${existingCount + 1}" }.take(40),
+                fullName = cleanFull,
+                penName = cleanPen,
+                gender = profile.gender,
+                bodyFrame = profile.bodyFrame,
+                clothingPreference = profile.clothingPreference,
+                background = current.background,
+                aspiration = current.aspiration,
+                careerId = current.careerId,
+                personalityTraits = profile.personalityTraits.ifBlank { current.personalityTraits },
+                appearanceJson = json,
+                isActive = true,
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+            dao.upsertSavedCharacter(newChar.toEntity(now))
+
+            dao.upsertProfile(
+                current.copy(
+                    fullName = cleanFull,
+                    penName = cleanPen,
+                    gender = profile.gender,
+                    bodyFrame = profile.bodyFrame,
+                    clothingPreference = profile.clothingPreference,
+                    facialHair = profile.facialHair,
+                    personalityTraits = newChar.personalityTraits,
+                    bodyHeight = profile.bodyHeight.coerceIn(0.68f, 1.16f),
+                    bodyBuild = profile.bodyBuild.coerceIn(0.82f, 1.24f),
+                    shoulderWidth = profile.shoulderWidth.coerceIn(0.84f, 1.24f),
+                    faceRoundness = profile.faceRoundness.coerceIn(0.86f, 1.16f),
+                    skinTone = profile.skinTone,
+                    hairStyle = profile.hairStyle,
+                    hairColor = profile.hairColor,
+                    eyeColor = profile.eyeColor,
+                    outfitStyle = profile.outfitStyle,
+                    outfitColor = profile.outfitColor,
+                    glassesOn = profile.glassesOn,
+                    appearanceJson = json,
+                    updatedAtMs = now
+                )
+            )
+            Result.success(newChar)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun switchActiveCharacter(userId: String, characterId: String): Result<SavedCharacter> {
+        return try {
+            val target = dao.getSavedCharacter(characterId)
+                ?: return Result.failure(IllegalArgumentException("Kayıtlı karakter bulunamadı."))
+            if (target.userId != userId) {
+                return Result.failure(IllegalStateException("Yetkisiz karakter erişimi."))
+            }
+            val current = dao.getProfile(userId)
+                ?: return Result.failure(IllegalStateException("Sim profili bulunamadı."))
+            val now = System.currentTimeMillis()
+            dao.clearActiveCharacterFlag(userId)
+            val activated = target.copy(isActive = true, updatedAtMs = now)
+            dao.upsertSavedCharacter(activated)
+
+            val appear = appearanceFromJson(target.appearanceJson)
+            dao.upsertProfile(
+                current.copy(
+                    fullName = target.fullName,
+                    penName = target.penName,
+                    gender = target.gender,
+                    bodyFrame = target.bodyFrame,
+                    clothingPreference = target.clothingPreference,
+                    facialHair = appear.facialHair,
+                    personalityTraits = target.personalityTraits,
+                    bodyHeight = appear.bodyHeight,
+                    bodyBuild = appear.bodyBuild,
+                    shoulderWidth = appear.shoulderWidth,
+                    faceRoundness = appear.faceRoundness,
+                    skinTone = appear.skinTone,
+                    hairStyle = appear.hairStyle,
+                    hairColor = appear.hairColor,
+                    eyeColor = appear.eyeColor,
+                    outfitStyle = appear.outfitStyle,
+                    outfitColor = appear.outfitColor,
+                    glassesOn = appear.glassesOn,
+                    appearanceJson = target.appearanceJson,
+                    updatedAtMs = now
+                )
+            )
+            Result.success(activated.toModel())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSavedCharacter(userId: String, characterId: String): Result<Unit> {
+        return try {
+            val slots = dao.getSavedCharacters(userId)
+            val target = slots.firstOrNull { it.id == characterId } ?: return Result.success(Unit)
+            if (slots.size <= 1) {
+                return Result.failure(IllegalStateException("En az bir kayıtlı karakter kalmalıdır."))
+            }
+            dao.deleteSavedCharacter(characterId)
+            if (target.isActive) {
+                val next = slots.first { it.id != characterId }
+                switchActiveCharacter(userId, next.id)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

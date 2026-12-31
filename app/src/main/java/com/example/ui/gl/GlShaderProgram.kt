@@ -19,6 +19,8 @@ class GlShaderProgram {
     private var uColorLoc: Int = -1
     private var uSpecularLoc: Int = -1
     private var uEmissionLoc: Int = -1
+    private var uSkinSubsurfaceLoc: Int = -1
+    private var uRimStrengthLoc: Int = -1
     private var uSunDirLoc: Int = -1
     private var uSunColorLoc: Int = -1
     private var uSkyColorLoc: Int = -1
@@ -58,6 +60,8 @@ class GlShaderProgram {
         uColorLoc = GLES20.glGetUniformLocation(prog, "uColor")
         uSpecularLoc = GLES20.glGetUniformLocation(prog, "uSpecular")
         uEmissionLoc = GLES20.glGetUniformLocation(prog, "uEmission")
+        uSkinSubsurfaceLoc = GLES20.glGetUniformLocation(prog, "uSkinSubsurface")
+        uRimStrengthLoc = GLES20.glGetUniformLocation(prog, "uRimStrength")
         uSunDirLoc = GLES20.glGetUniformLocation(prog, "uSunDir")
         uSunColorLoc = GLES20.glGetUniformLocation(prog, "uSunColor")
         uSkyColorLoc = GLES20.glGetUniformLocation(prog, "uSkyColor")
@@ -98,7 +102,9 @@ class GlShaderProgram {
         modelMatrix: FloatArray,
         rgba: FloatArray,
         specular: Float = 0.16f,
-        emission: Float = 0.0f
+        emission: Float = 0.0f,
+        skinSubsurface: Float = 0.0f,
+        rimStrength: Float = 0.0f
     ) {
         Matrix.multiplyMM(mvpScratch, 0, vpMatrix, 0, modelMatrix, 0)
         if (Matrix.invertM(invModelScratch, 0, modelMatrix, 0)) {
@@ -113,6 +119,8 @@ class GlShaderProgram {
         GLES20.glUniform4fv(uColorLoc, 1, rgba, 0)
         GLES20.glUniform1f(uSpecularLoc, specular)
         GLES20.glUniform1f(uEmissionLoc, emission)
+        if (uSkinSubsurfaceLoc >= 0) GLES20.glUniform1f(uSkinSubsurfaceLoc, skinSubsurface)
+        if (uRimStrengthLoc >= 0) GLES20.glUniform1f(uRimStrengthLoc, rimStrength)
 
         mesh.draw(aPositionLoc, aNormalLoc)
     }
@@ -172,6 +180,8 @@ class GlShaderProgram {
             uniform vec4 uColor;
             uniform float uSpecular;
             uniform float uEmission;
+            uniform float uSkinSubsurface;
+            uniform float uRimStrength;
             uniform vec3 uSunDir;
             uniform vec3 uSunColor;
             uniform vec3 uSkyColor;
@@ -190,12 +200,21 @@ class GlShaderProgram {
 
                 float hemi = N.y * 0.5 + 0.5;
                 vec3 ambient = mix(uGroundColor, uSkyColor, hemi) * 0.62;
-                float diff = max(dot(N, L), 0.0);
-                float backFill = max(dot(N, normalize(vec3(-L.x, 0.35, -L.z))), 0.0) * 0.22;
-                vec3 diffuse = uSunColor * (diff * 0.78 + backFill);
-                float spec = pow(max(dot(N, H), 0.0), 28.0) * uSpecular * diff;
+                float ndotl = dot(N, L);
+                float diff = max(ndotl, 0.0);
+                float wrapDiff = max((ndotl + uSkinSubsurface) / (1.0 + uSkinSubsurface), 0.0);
+                float finalDiff = mix(diff, wrapDiff, step(0.01, uSkinSubsurface));
+                float backFill = max(dot(N, normalize(vec3(-L.x, 0.35, -L.z))), 0.0) * 0.24;
+                vec3 diffuse = uSunColor * (finalDiff * 0.76 + backFill);
+                float spec = pow(max(dot(N, H), 0.0), 30.0) * uSpecular * max(wrapDiff, 0.15);
 
-                vec3 lit = uColor.rgb * (ambient + diffuse + uEmission) + vec3(spec);
+                // Warm skin subsurface glow along shadow terminator + soft Fresnel silhouette rim
+                float term = pow(1.0 - abs(ndotl), 2.2) * uSkinSubsurface;
+                vec3 sssGlow = vec3(0.92, 0.36, 0.26) * (term * 0.22);
+                float rim = pow(1.0 - max(dot(N, V), 0.0), 2.8) * uRimStrength;
+                vec3 rimLight = mix(uSkyColor, vec3(1.0, 0.96, 0.92), 0.5) * rim;
+
+                vec3 lit = uColor.rgb * (ambient + diffuse + uEmission) + sssGlow + rimLight + vec3(spec);
 
                 float dist = length(uCamPos - vWorldPos);
                 float fogFactor = clamp((dist - uFogStart) / max(uFogEnd - uFogStart, 1.0), 0.0, 1.0);

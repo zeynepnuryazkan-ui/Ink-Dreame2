@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Business
@@ -89,6 +90,7 @@ import com.example.ui.panels.SimsPieActionCard
 import com.example.ui.panels.SocialSheet
 import com.example.ui.panels.VisualNovelSheet
 import com.example.ui.panels.WritingDeskOverlay
+import com.example.ui.creator.CharacterCreatorScreen
 import com.example.ui.panels.ExpansionSheet
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkNavy
@@ -161,6 +163,9 @@ fun GameWorldScreen(
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
+    val savedCharacters by viewModel.savedCharacters.collectAsStateWithLifecycle()
+    val isSavingCharacter by viewModel.isCreatingCharacter.collectAsStateWithLifecycle()
+    val creatorError by viewModel.creatorError.collectAsStateWithLifecycle()
 
     val simMood = remember(profile, activeActionLabel) { computeSimMood(profile, activeActionLabel) }
     val (moodBonusPct, moodBonusLabel) = remember(simMood, simMinuteOfDay) {
@@ -368,6 +373,25 @@ fun GameWorldScreen(
                                      Icon(Icons.Rounded.Business, contentDescription = "İş & Emlak", tint = BrassGold, modifier = Modifier.size(18.dp))
                                      Spacer(modifier = Modifier.width(5.dp))
                                      Text("İş & Emlak", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                 }
+                             }
+
+                             Surface(
+                                 onClick = { viewModel.openPanel(ActivePanel.CHARACTER_STUDIO) },
+                                 shape = RoundedCornerShape(50),
+                                 color = Color(0xFF4B3759),
+                                 border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.8f)),
+                                 modifier = Modifier
+                                     .height(48.dp)
+                                     .testTag("top_bar_character_studio_button")
+                             ) {
+                                 Row(
+                                     modifier = Modifier.padding(horizontal = 12.dp),
+                                     verticalAlignment = Alignment.CenterVertically
+                                 ) {
+                                     Icon(Icons.Rounded.Face, contentDescription = "Karakter Stüdyosu", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                     Spacer(modifier = Modifier.width(5.dp))
+                                     Text("Stüdyo", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
                                  }
                              }
                         } else {
@@ -817,6 +841,22 @@ fun GameWorldScreen(
                     ownedBusinesses = ownedBusinesses,
                     pendingIncome = pendingIncome,
                     onClose = viewModel::closePanel
+                )
+            }
+            ActivePanel.CHARACTER_STUDIO -> {
+                CharacterCreatorScreen(
+                    currentUserId = profile.userId,
+                    initialDisplayName = profile.fullName,
+                    isSaving = isSavingCharacter,
+                    errorText = creatorError,
+                    onCreateProfile = viewModel::saveEditedCharacter,
+                    editingProfile = profile,
+                    isEditMode = true,
+                    savedCharacters = savedCharacters,
+                    onCancelEdit = viewModel::closePanel,
+                    onSwitchCharacter = viewModel::switchCharacterSlot,
+                    onCreateNewSlot = viewModel::createNewCharacterSlot,
+                    onDeleteCharacterSlot = viewModel::deleteCharacterSlot
                 )
             }
             ActivePanel.JEWELER -> Unit
