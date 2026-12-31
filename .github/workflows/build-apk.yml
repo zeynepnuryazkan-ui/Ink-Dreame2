@@ -129,6 +129,13 @@ jobs:
                       print("::warning::app/google-services.json not present; building with MissingGoogleServicesStrategy.WARN")
           PY
 
+      - name: Ensure .env.example
+        run: |
+          if [ ! -f .env.example ]; then
+            echo "Creating fallback .env.example for Secrets Gradle Plugin"
+            printf 'FIREBASE_APPCHECK_DEBUG_TOKEN=""\nGEMINI_API_KEY=""\n' > .env.example
+          fi
+
       - name: Build Debug APK
         run: |
           set -o pipefail
