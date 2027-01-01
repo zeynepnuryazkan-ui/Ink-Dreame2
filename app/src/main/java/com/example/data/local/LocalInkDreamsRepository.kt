@@ -141,6 +141,52 @@ class LocalInkDreamsRepository(
         }
     }
 
+    suspend fun resetInGamePassword(
+        username: String,
+        authorSignature: String,
+        newPassword: String
+    ): Result<Unit> {
+        return try {
+            ensureWorldSeeded()
+            val cleanUser = normalizeUsername(username)
+            if (cleanUser.length < 3) {
+                return Result.failure(IllegalArgumentException("Kullanıcı adı en az 3 karakter olmalıdır."))
+            }
+            val account = dao.getAccountByUsername(cleanUser)
+                ?: return Result.failure(IllegalArgumentException("“$cleanUser” adıyla kayıtlı bir yazar hesabı bulunamadı."))
+
+            val profile = dao.getProfile(account.userId)
+            val cleanSig = authorSignature.trim()
+            if (cleanSig.isBlank()) {
+                return Result.failure(IllegalArgumentException("Doğrulama için yazar veya karakter adını girmelisin."))
+            }
+            val matches = cleanSig.equals(account.displayName.trim(), ignoreCase = true) ||
+                cleanSig.equals(profile?.fullName?.trim(), ignoreCase = true) ||
+                cleanSig.equals(profile?.penName?.trim(), ignoreCase = true)
+
+            if (!matches) {
+                return Result.failure(IllegalArgumentException("Yazar adı veya imza eşleşmedi. Karakterini oluştururken kullandığın yazar adını girmelisin."))
+            }
+
+            if (newPassword.length < 4) {
+                return Result.failure(IllegalArgumentException("Yeni şifre en az 4 karakter olmalıdır."))
+            }
+
+            val salt = generateSalt()
+            val updated = account.copy(
+                passwordHash = hashPassword(newPassword, salt),
+                salt = salt,
+                isQuickGuest = false
+            )
+            dao.upsertAccount(updated)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun quickStartGuest(): Result<String> {
         return try {
             ensureWorldSeeded()
@@ -973,6 +1019,7 @@ class LocalInkDreamsRepository(
                 posX = (fields["posX"] as? Number)?.toDouble() ?: current.posX,
                 posZ = (fields["posZ"] as? Number)?.toDouble() ?: current.posZ,
                 facing = (fields["facing"] as? Number)?.toDouble() ?: current.facing,
+                visitedCountries = (fields["visitedCountries"] as? String)?.take(400) ?: current.visitedCountries,
                 lastSeenMs = now,
                 updatedAtMs = now
             )
@@ -1034,6 +1081,7 @@ class LocalInkDreamsRepository(
                 revisionNote = (fields["revisionNote"] as? String)?.take(400) ?: current.revisionNote,
                 signingEventDone = (fields["signingEventDone"] as? Boolean) ?: current.signingEventDone,
                 pendingRoyalty = (fields["pendingRoyalty"] as? Number)?.toInt()?.coerceAtLeast(0) ?: current.pendingRoyalty,
+                translatedLanguages = (fields["translatedLanguages"] as? String)?.take(300) ?: current.translatedLanguages,
                 updatedAtMs = now
             )
             dao.upsertManuscript(updated)

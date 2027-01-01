@@ -60,8 +60,7 @@ class CreatorStudioRenderer : GLSurfaceView.Renderer {
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glEnable(GLES20.GL_CULL_FACE)
-        GLES20.glCullFace(GLES20.GL_BACK)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
         shader.compile()
         meshes.uploadAll()
     }
@@ -100,7 +99,7 @@ class CreatorStudioRenderer : GLSurfaceView.Renderer {
         val targetHeadY = (totalHeight - 0.17f) - (if (pose == StudioPoseAnimation.SIT) 0.38f * legScale else 0f)
         val focusY = targetFullY * (1f - zoomHeadBlend) + targetHeadY * zoomHeadBlend
 
-        val camDist = (3.45f / zoomClamped).coerceIn(0.95f, 5.2f)
+        val camDist = (3.95f / zoomClamped).coerceIn(0.95f, 5.5f)
         val pitchRad = (cameraPitchDeg.coerceIn(-16f, 34f) * PI / 180.0).toFloat()
         val camY = focusY + camDist * sin(pitchRad)
         val camZ = camDist * cos(pitchRad)
@@ -251,6 +250,19 @@ fun CharacterCreatorGLView(
                         }
                     }
                     true
+                }
+                setOnGenericMotionListener { _, ev ->
+                    if (ev.action == MotionEvent.ACTION_SCROLL) {
+                        val vScroll = ev.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                        if (vScroll != 0f) {
+                            val factor = if (vScroll > 0f) 1.12f else 0.89f
+                            val nextZoom = (renderer.cameraZoom * factor).coerceIn(0.65f, 2.75f)
+                            renderer.cameraZoom = nextZoom
+                            onZoomChanged(nextZoom)
+                            return@setOnGenericMotionListener true
+                        }
+                    }
+                    false
                 }
             }.also { glViewHolder[0] = it }
         },

@@ -899,13 +899,33 @@ fun HospitalSheet(
     profile: PlayerProfile,
     onClose: () -> Unit,
     onTreatStandard: () -> Unit,
-    onTreatVip: () -> Unit
+    onTreatVip: () -> Unit,
+    onCheckupExam: () -> Unit = onTreatStandard,
+    onCounselingSession: () -> Unit = onTreatStandard
 ) {
     BackHandler { onClose() }
+    var lastReportNote by remember { mutableStateOf<String?>(null) }
+
+    val bpText = when {
+        profile.energy < 35 -> "95/60 mmHg (Düşük)"
+        profile.energy < 65 -> "110/72 mmHg (Normal-Alt)"
+        else -> "120/80 mmHg (İdeal)"
+    }
+    val pulseText = when {
+        profile.funNeed < 35 -> "92/dk (Stresli)"
+        profile.energy < 40 -> "88/dk (Yorgun)"
+        else -> "72/dk (Düzenli)"
+    }
+    val statusText = when {
+        profile.energy < 35 || profile.hunger < 30 -> "Dinlenme Önerilir"
+        profile.energy < 65 || profile.hygiene < 50 -> "Hafif Yorgunluk"
+        else -> "Formda & Sağlıklı"
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(InkNavyDeep.copy(alpha = 0.70f))
+            .background(InkNavyDeep.copy(alpha = 0.72f))
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(16.dp),
@@ -917,15 +937,26 @@ fun HospitalSheet(
             border = BorderStroke(1.5.dp, Color(0xFFD64545)),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 500.dp)
+                .widthIn(max = 560.dp)
+                .heightIn(max = 680.dp)
                 .testTag("hospital_sheet")
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.LocalHospital, contentDescription = null, tint = Color(0xFFD64545), modifier = Modifier.size(26.dp))
                         Column {
-                            Text("Moda Hastanesi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = InkNavy)
+                            Text("Moda Hastanesi · Poliklinik", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = InkNavy)
                             Text("Bütçe: ${profile.money} ₺ · Enerji %${profile.energy} · Hijyen %${profile.hygiene}", style = MaterialTheme.typography.labelSmall, color = InkMuted)
                         }
                     }
@@ -934,13 +965,93 @@ fun HospitalSheet(
                     }
                 }
 
+                // Live Clinical Vitals & Doctor Card
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF3F6F9),
+                    border = BorderStroke(1.dp, Color(0xFFD64545).copy(alpha = 0.32f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Uzm. Dr. Selin Aksoy · Dahiliye & Acil Polikliniği",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFD64545)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Tansiyon", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                                Text(bpText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = InkNavy)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Nabız", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                                Text(pulseText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = InkNavy)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Durum", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                                Text(statusText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MarmaraTeal)
+                            }
+                        }
+                    }
+                }
+
+                if (lastReportNote != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ModaSage.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, ModaSage),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ModaSage, modifier = Modifier.size(18.dp))
+                            Text(lastReportNote.orEmpty(), style = MaterialTheme.typography.bodySmall, color = InkNavy)
+                        }
+                    }
+                }
+
+                VenueServiceCard(
+                    title = "Tansiyon, Nabız & Stetoskop Muayenesi",
+                    subtitle = "Detaylı muayene raporu + reçete · +22 Enerji, +14 Hijyen",
+                    priceLabel = "90 ₺",
+                    btnColor = Color(0xFF3A5A6B),
+                    tag = "hospital_exam_btn",
+                    onClick = {
+                        onCheckupExam()
+                        lastReportNote = "Dr. Selin Aksoy muayeneyi tamamladı: Tansiyon $bpText, Nabız $pulseText. Bol sıvı ve kısa yürüyüş önerildi."
+                    }
+                )
                 VenueServiceCard(
                     title = "Genel Doktor Muayenesi & Serum",
                     subtitle = "+48 Enerji, +30 Hijyen · Hızlı toparlanma",
                     priceLabel = "160 ₺",
                     btnColor = MarmaraTeal,
                     tag = "hospital_standard_btn",
-                    onClick = onTreatStandard
+                    onClick = {
+                        onTreatStandard()
+                        lastReportNote = "Serum ve vitamin infüzyonu tamamlandı! Dinlenme odasında toparlandın."
+                    }
+                )
+                VenueServiceCard(
+                    title = "Psikolojik Danışma & Dinlenme Odası",
+                    subtitle = "Stres yönetimi seansı · +36 Eğlence, +28 İlham, +20 Enerji",
+                    priceLabel = "140 ₺",
+                    btnColor = ModaSage,
+                    tag = "hospital_counseling_btn",
+                    onClick = {
+                        onCounselingSession()
+                        lastReportNote = "Uzman seansı zihnini hafifletti; yazma motivasyonun yükseldi!"
+                    }
                 )
                 VenueServiceCard(
                     title = "VIP Check-Up & Tam Yenilenme",
@@ -948,7 +1059,10 @@ fun HospitalSheet(
                     priceLabel = "420 ₺",
                     btnColor = Color(0xFFD64545),
                     tag = "hospital_vip_btn",
-                    onClick = onTreatVip
+                    onClick = {
+                        onTreatVip()
+                        lastReportNote = "VIP Check-Up raporu kusursuz: Tüm değerler %100 seviyesine ulaştı."
+                    }
                 )
             }
         }
@@ -962,10 +1076,12 @@ fun PharmacySheet(
     onBuyItem: (String) -> Unit
 ) {
     BackHandler { onClose() }
+    var lastPurchaseNote by remember { mutableStateOf<String?>(null) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(InkNavyDeep.copy(alpha = 0.70f))
+            .background(InkNavyDeep.copy(alpha = 0.72f))
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(16.dp),
@@ -977,11 +1093,22 @@ fun PharmacySheet(
             border = BorderStroke(1.5.dp, Color(0xFF2E8B57)),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 500.dp)
+                .widthIn(max = 540.dp)
+                .heightIn(max = 680.dp)
                 .testTag("pharmacy_sheet")
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Medication, contentDescription = null, tint = Color(0xFF2E8B57), modifier = Modifier.size(26.dp))
                         Column {
@@ -994,13 +1121,46 @@ fun PharmacySheet(
                     }
                 }
 
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFEAF5EE),
+                    border = BorderStroke(1.dp, Color(0xFF2E8B57).copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Ecz. Meltem Kaya: “Reçeteli veya günlük bakım ürünlerin hazır; dinlenme için bitki çayı ve pastilleri de unutma.”",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkNavy,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+
+                if (lastPurchaseNote != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ModaSage.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, ModaSage),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = lastPurchaseNote.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkNavy,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
                 VenueServiceCard(
                     title = "Yazar Multivitamin Kompleksi",
                     subtitle = "+34 Enerji, +18 İlham · Zihin açıklığı",
                     priceLabel = "110 ₺",
                     btnColor = Color(0xFF2E8B57),
                     tag = "pharmacy_vitamin_btn",
-                    onClick = { onBuyItem("vitamin") }
+                    onClick = {
+                        onBuyItem("vitamin")
+                        lastPurchaseNote = "Multivitamin paketi teslim edildi!"
+                    }
                 )
                 VenueServiceCard(
                     title = "İstanbul Kolonya & Hijyen Seti",
@@ -1008,7 +1168,10 @@ fun PharmacySheet(
                     priceLabel = "95 ₺",
                     btnColor = MarmaraTeal,
                     tag = "pharmacy_hygiene_btn",
-                    onClick = { onBuyItem("hygiene_kit") }
+                    onClick = {
+                        onBuyItem("hygiene_kit")
+                        lastPurchaseNote = "Limon kolonyası & bakım seti teslim edildi!"
+                    }
                 )
                 VenueServiceCard(
                     title = "Bağışıklık & Enerji Şurubu",
@@ -1016,7 +1179,32 @@ fun PharmacySheet(
                     priceLabel = "145 ₺",
                     btnColor = Terracotta,
                     tag = "pharmacy_syrup_btn",
-                    onClick = { onBuyItem("syrup") }
+                    onClick = {
+                        onBuyItem("syrup")
+                        lastPurchaseNote = "Bağışıklık şurubu hazırlandı!"
+                    }
+                )
+                VenueServiceCard(
+                    title = "Boğaz Pastili & Adaçayı Paketi",
+                    subtitle = "+16 Enerji, +18 Eğlence · Ferah nefes",
+                    priceLabel = "65 ₺",
+                    btnColor = Color(0xFF4F6F61),
+                    tag = "pharmacy_lozenge_btn",
+                    onClick = {
+                        onBuyItem("lozenge")
+                        lastPurchaseNote = "Ballı okaliptüs pastili ve adaçayı verildi!"
+                    }
+                )
+                VenueServiceCard(
+                    title = "Papatya & Uyku Desteği",
+                    subtitle = "+26 Enerji, +24 Eğlence, +12 İlham · Derin dinlenme",
+                    priceLabel = "85 ₺",
+                    btnColor = Color(0xFF3A5A6B),
+                    tag = "pharmacy_sleep_btn",
+                    onClick = {
+                        onBuyItem("sleep_tea")
+                        lastPurchaseNote = "Doğal papatya & melisa uyku desteği eklendi!"
+                    }
                 )
             }
         }

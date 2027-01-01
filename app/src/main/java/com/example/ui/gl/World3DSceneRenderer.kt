@@ -5,6 +5,8 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.data.model.CameraMode
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FerryRoute
+import com.example.data.model.FerrySeatArea
 import com.example.data.model.HOME_GRID_COLS
 import com.example.data.model.HOME_GRID_ROWS
 import com.example.data.model.HOME_LOT_CENTER_X
@@ -15,6 +17,7 @@ import com.example.data.model.HOME_TILE_SIZE
 import com.example.data.model.HomeFloorStyle
 import com.example.data.model.HomeWallSegment
 import com.example.data.model.HomeWallStyle
+import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.POOL_CENTER_X
 import com.example.data.model.POOL_CENTER_Z
 import com.example.data.model.POOL_HALF_D
@@ -25,8 +28,11 @@ import com.example.data.model.PlayerProfile
 import com.example.data.model.RoutineActivity
 import com.example.data.model.SimMood
 import com.example.data.model.SimNpcState
+import com.example.data.model.SpecialDayTheme
 import com.example.data.model.StreetCatState
 import com.example.data.model.TimeMood
+import com.example.data.model.TrainCarArea
+import com.example.data.model.TrainPhase
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
 import com.example.data.model.WallOrientation
@@ -52,6 +58,7 @@ data class WorldRenderSnapshot(
     val isRunning: Boolean,
     val isSeated: Boolean,
     val isSleeping: Boolean,
+    val isBathing: Boolean = false,
     val simMood: SimMood,
     val simNpcs: List<SimNpcState>,
     val onlineOthers: List<PlayerPresence> = emptyList(),
@@ -70,8 +77,21 @@ data class WorldRenderSnapshot(
     val timeSec: Float,
     val activeVehicleId: Int? = null,
     val activeVehicleKind: VehicleKind? = null,
-    val activeVehicleBob: Float = 0f
+    val activeVehicleBob: Float = 0f,
+    val specialDay: SpecialDayTheme = SpecialDayTheme.NONE,
+    val ferrySeatArea: FerrySeatArea = FerrySeatArea.OPEN_DECK,
+    val ferryTeaSimitServed: Boolean = false,
+    val trainCarArea: TrainCarArea = TrainCarArea.COMPARTMENT,
+    val trainRoute: InternationalTrainRoute? = null,
+    val trainPhase: TrainPhase? = null,
+    val trainDiningServed: Boolean = false,
+    val dockedForeignRoute: InternationalTrainRoute? = null,
+    val dockedFerryRoute: FerryRoute? = null
 )
+
+enum class ForeignPlazaSpot {
+    LANDMARK, CAFE, PUBLISHER
+}
 
 sealed interface RayPickResult {
     data class PickedSim(val sim: SimNpcState) : RayPickResult
@@ -81,6 +101,8 @@ sealed interface RayPickResult {
     data class PickedHomeTile(val gx: Int, val gz: Int) : RayPickResult
     data class PickedVenue(val venue: DistrictVenue) : RayPickResult
     data class PickedVehicle(val vehicle: VehicleState) : RayPickResult
+    data class PickedForeignSpot(val spot: ForeignPlazaSpot) : RayPickResult
+    data class PickedFerrySpot(val spot: ForeignPlazaSpot) : RayPickResult
     data object PickedPool : RayPickResult
     data class PickedGround(val x: Float, val z: Float) : RayPickResult
 }
@@ -104,8 +126,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glEnable(GLES20.GL_CULL_FACE)
-        GLES20.glCullFace(GLES20.GL_BACK)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
         shader.compile()
         meshes.uploadAll()
     }
@@ -120,21 +141,36 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
     override fun onDrawFrame(gl: GL10?) {
         val snap = snapshot ?: return
-        val (skyR, skyG, skyB, sunDir, sunCol, skyAmb, gndAmb) = lightingForTime(snap.timeMood)
+        val activeForeignEnv = when {
+            snap.dockedForeignRoute != null -> snap.dockedForeignRoute
+            snap.activeVehicleKind == VehicleKind.EXPRESS_TRAIN &&
+                (snap.trainPhase == TrainPhase.CROSSING_BORDERS || snap.trainPhase == TrainPhase.ARRIVING_FOREIGN || snap.trainPhase == TrainPhase.DOCKED_FOREIGN) ->
+                snap.trainRoute
+            else -> null
+        }
+        val (skyR, skyG, skyB, sunDir, sunCol, skyAmb, gndAmb) = lightingForTime(snap.timeMood, snap.specialDay, activeForeignEnv)
 
         GLES20.glClearColor(skyR, skyG, skyB, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-        // Compute 360° orbit camera around player (or house center in build mode, or cinematic vehicle chase/deck view)
+        // Compute 360° orbit camera around player (or house center in build mode, or cinematic vehicle/train view)
         val onFerry = snap.activeVehicleKind == VehicleKind.FERRY
+        val onTrain = snap.activeVehicleKind == VehicleKind.EXPRESS_TRAIN
         val inCar = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
         val waveSwayX = if (onFerry) sin(snap.timeSec * 0.9f) * 0.25f else 0f
-        val waveSwayY = if (onFerry) sin(snap.timeSec * 1.4f) * 0.16f else 0f
+        val waveSwayY = when {
+            onFerry -> sin(snap.timeSec * 1.4f) * 0.16f
+            onTrain && (snap.trainPhase == TrainPhase.CROSSING_BORDERS || snap.trainPhase == TrainPhase.RETURNING_ISTANBUL) ->
+                sin(snap.timeSec * 14f) * 0.025f
+            else -> 0f
+        }
 
         val targetX = if (snap.isBuildMode) HOME_LOT_CENTER_X else snap.playerX + waveSwayX
         val targetY = when {
             snap.isBuildMode -> 0.5f
-            onFerry -> 2.1f + snap.activeVehicleBob
+            onFerry && snap.ferrySeatArea == FerrySeatArea.SALOON -> 1.32f + snap.activeVehicleBob
+            onFerry -> 1.48f + snap.activeVehicleBob
+            onTrain -> 1.42f
             inCar -> 1.1f
             snap.cameraMode == CameraMode.CLOSEUP -> 1.35f
             else -> 1.05f
@@ -143,13 +179,18 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
         val baseDist = when {
             snap.isBuildMode -> 19.5f
-            onFerry -> 16.5f
+            onFerry && snap.ferrySeatArea == FerrySeatArea.SALOON -> 10.6f
+            onFerry -> 12.2f
+            onTrain && snap.trainCarArea == TrainCarArea.PANORAMA_LOUNGE -> 12.4f
+            onTrain -> 10.8f
             inCar -> 11.2f
             else -> snap.cameraMode.defaultDistance
         }
         val dist = (baseDist / snap.cameraZoom.coerceIn(0.45f, 2.4f)).coerceIn(3.4f, 44f)
         val basePitch = when {
-            onFerry -> 0.34f
+            onFerry && snap.ferrySeatArea == FerrySeatArea.SALOON -> 0.56f
+            onFerry -> 0.30f
+            onTrain -> 0.44f
             inCar -> 0.36f
             else -> snap.cameraMode.pitchRad
         }
@@ -176,11 +217,25 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             camPos = camPos,
             fogColor = floatArrayOf(skyR, skyG, skyB),
             fogStart = 64f,
-            fogEnd = 148f
+            fogEnd = 152f
         )
 
-        // 1. Open world city, bay, beach, streets, venues, Galata Tower, trees, vehicles & street cats
-        envRenderer.drawEnvironment(vpMatrix, snap.vehicles, snap.cats, snap.timeSec)
+        // 1. Open world city, bay, beach, streets, venues, railway, Galata Tower, foreign plaza & vehicles
+        envRenderer.drawEnvironment(
+            vpMatrix = vpMatrix,
+            vehicles = snap.vehicles,
+            cats = snap.cats,
+            timeSec = snap.timeSec,
+            specialDay = snap.specialDay,
+            activeFerrySeatArea = snap.ferrySeatArea,
+            ferryTeaSimitServed = snap.ferryTeaSimitServed,
+            activeTrainCarArea = snap.trainCarArea,
+            trainDiningServed = snap.trainDiningServed,
+            activeForeignRoute = snap.dockedForeignRoute ?: snap.trainRoute,
+            showForeignPlaza = snap.dockedForeignRoute != null ||
+                (snap.activeVehicleKind == VehicleKind.EXPRESS_TRAIN &&
+                    (snap.trainPhase == TrainPhase.ARRIVING_FOREIGN || snap.trainPhase == TrainPhase.DOCKED_FOREIGN))
+        )
 
         // 2. Player's 10x8 Sims 4 lot, floor tiles, walls, doors, windows
         val floorStyle = HomeFloorStyle.entries.firstOrNull { it.name == snap.profile.homeFloorStyle } ?: HomeFloorStyle.OAK_PARQUET
@@ -270,7 +325,10 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
         // 4b. Live Other Writers & Players in Istanbul (Real-time 3D Presence)
         for (other in snap.onlineOthers) {
-            if (other.userId == snap.profile.userId || other.userId.startsWith("npc_")) continue
+            if (other.userId == snap.profile.userId ||
+                other.userId.trim().equals(snap.profile.userId.trim(), ignoreCase = true) ||
+                other.userId.startsWith("npc_") ||
+                (abs(other.posX - snap.playerX) < 0.15f && abs(other.posZ - snap.playerZ) < 0.15f)) continue
             val otherAppear = other.toAppearanceParams()
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,
@@ -297,7 +355,11 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         if (!snap.isBuildMode && !inCarCabin) {
             val p = snap.profile
             val playerAppear = p.toAppearanceParams()
-            val playerY = if (snap.activeVehicleKind == VehicleKind.FERRY) 1.88f + snap.activeVehicleBob else 0.05f
+            val playerY = when (snap.activeVehicleKind) {
+                VehicleKind.FERRY -> 0.72f + snap.activeVehicleBob
+                VehicleKind.EXPRESS_TRAIN -> 0.78f + snap.activeVehicleBob
+                else -> 0.05f
+            }
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,
                 x = snap.playerX,
@@ -313,7 +375,8 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 isTalking = false,
                 timeSec = snap.timeSec,
                 plumbobColorHex = snap.simMood.plumbobHex,
-                mood = snap.simMood
+                mood = snap.simMood,
+                isBathing = snap.isBathing
             )
         }
     }
@@ -372,11 +435,19 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             if (t != null) return RayPickResult.PickedCat(cat)
         }
 
-        // Driveable cars, taxis & rideable ferries
+        // Driveable cars, taxis, rideable ferries & express train
         for (v in snap.vehicles) {
             if (v.kind == VehicleKind.TRAM) continue
-            val half = if (v.kind == VehicleKind.FERRY) 3.8f else 1.8f
-            val hMax = if (v.kind == VehicleKind.FERRY) 3.2f else 1.9f
+            val half = when (v.kind) {
+                VehicleKind.FERRY -> 3.8f
+                VehicleKind.EXPRESS_TRAIN -> 5.6f
+                else -> 1.8f
+            }
+            val hMax = when (v.kind) {
+                VehicleKind.FERRY -> 3.2f
+                VehicleKind.EXPRESS_TRAIN -> 2.8f
+                else -> 1.9f
+            }
             val t = GlMath.rayIntersectBox(
                 ray,
                 v.x - half, 0f, v.z - half,
@@ -385,25 +456,105 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             if (t != null) return RayPickResult.PickedVehicle(v)
         }
 
-        val furnHit = pickFurniture(ray, snap.furniture)
-        if (furnHit != null) return RayPickResult.PickedFurniture(furnHit)
+        if (snap.dockedForeignRoute != null) {
+            // Literary Café (-9.5, -74.5)
+            GlMath.rayIntersectBox(ray, -12.8f, 0f, -77.1f, -6.2f, 6.2f, -70.6f)?.let {
+                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.CAFE)
+            }
+            // Foreign Publishing House Pavilion (9.5, -74.5)
+            GlMath.rayIntersectBox(ray, 6.0f, 0f, -77.2f, 13.0f, 6.6f, -71.5f)?.let {
+                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.PUBLISHER)
+            }
+            // Iconic Country Landmark centerpiece (0, -80.5)
+            GlMath.rayIntersectBox(ray, -5.8f, 0f, -84.0f, 5.8f, 19.0f, -76.8f)?.let {
+                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
+            }
+            // Left & right secondary cultural landmarks (Bookstalls/Tram/Baths & Metro/Bastion/Arch/Tower)
+            GlMath.rayIntersectBox(ray, -17.5f, 0f, -81.0f, -11.5f, 6.0f, -76.0f)?.let {
+                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
+            }
+            GlMath.rayIntersectBox(ray, 12.2f, 0f, -81.0f, 17.5f, 8.5f, -75.5f)?.let {
+                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
+            }
+        } else if (snap.dockedFerryRoute != null) {
+            when (snap.dockedFerryRoute) {
+                FerryRoute.USKUDAR -> {
+                    GlMath.rayIntersectBox(ray, -3.6f, 0f, 62.5f, 1.4f, 4.0f, 68.0f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
+                    }
+                    GlMath.rayIntersectBox(ray, 6.8f, 0f, 63.0f, 12.6f, 5.6f, 68.0f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
+                    }
+                    GlMath.rayIntersectBox(ray, 3.2f, 0f, 43.8f, 8.8f, 5.0f, 50.0f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
+                    }
+                }
+                FerryRoute.EMINONU -> {
+                    GlMath.rayIntersectBox(ray, -41.0f, 0f, 62.2f, -35.4f, 4.5f, 68.0f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
+                    }
+                    GlMath.rayIntersectBox(ray, -28.8f, 0f, 62.5f, -22.8f, 5.0f, 68.0f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
+                    }
+                    GlMath.rayIntersectBox(ray, -36.5f, 0f, 66.0f, -27.5f, 11.0f, 75.5f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
+                    }
+                }
+                FerryRoute.ADALAR -> {
+                    GlMath.rayIntersectBox(ray, 30.2f, 0f, 46.2f, 35.4f, 3.8f, 51.4f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
+                    }
+                    GlMath.rayIntersectBox(ray, 40.8f, 0f, 46.8f, 45.6f, 5.2f, 51.2f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
+                    }
+                    GlMath.rayIntersectBox(ray, 35.2f, 0f, 45.0f, 40.8f, 4.8f, 53.5f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
+                    }
+                }
+                FerryRoute.KARAKOY -> {
+                    GlMath.rayIntersectBox(ray, -21.8f, 0f, 62.8f, -16.6f, 4.2f, 68.6f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
+                    }
+                    GlMath.rayIntersectBox(ray, -11.5f, 0f, 63.2f, -6.0f, 5.2f, 68.8f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
+                    }
+                    GlMath.rayIntersectBox(ray, -16.5f, 0f, 60.5f, -11.5f, 4.5f, 66.0f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
+                    }
+                }
+                FerryRoute.BESIKTAS -> {
+                    GlMath.rayIntersectBox(ray, 10.2f, 0f, 62.8f, 15.4f, 4.2f, 68.6f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.CAFE)
+                    }
+                    GlMath.rayIntersectBox(ray, 20.6f, 0f, 63.2f, 26.2f, 5.6f, 68.8f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.PUBLISHER)
+                    }
+                    GlMath.rayIntersectBox(ray, 16.0f, 0f, 66.5f, 20.0f, 10.5f, 71.0f)?.let {
+                        return RayPickResult.PickedFerrySpot(ForeignPlazaSpot.LANDMARK)
+                    }
+                }
+            }
+        } else {
+            val furnHit = pickFurniture(ray, snap.furniture)
+            if (furnHit != null) return RayPickResult.PickedFurniture(furnHit)
 
-        if (snap.profile.homeTier >= 4) {
-            val poolT = GlMath.rayIntersectBox(
-                ray,
-                POOL_CENTER_X - POOL_HALF_W - 0.35f, 0f, POOL_CENTER_Z - POOL_HALF_D - 0.35f,
-                POOL_CENTER_X + POOL_HALF_W + 0.35f, 0.9f, POOL_CENTER_Z + POOL_HALF_D + 0.35f
-            )
-            if (poolT != null) return RayPickResult.PickedPool
-        }
+            if (snap.profile.homeTier >= 4) {
+                val poolT = GlMath.rayIntersectBox(
+                    ray,
+                    POOL_CENTER_X - POOL_HALF_W - 0.35f, 0f, POOL_CENTER_Z - POOL_HALF_D - 0.35f,
+                    POOL_CENTER_X + POOL_HALF_W + 0.35f, 0.9f, POOL_CENTER_Z + POOL_HALF_D + 0.35f
+                )
+                if (poolT != null) return RayPickResult.PickedPool
+            }
 
-        for (venue in DistrictVenue.entries) {
-            val t = GlMath.rayIntersectBox(
-                ray,
-                venue.x - venue.width * 0.5f, 0f, venue.z - venue.depth * 0.5f,
-                venue.x + venue.width * 0.5f, venue.height + 0.8f, venue.z + venue.depth * 0.5f
-            )
-            if (t != null) return RayPickResult.PickedVenue(venue)
+            for (venue in DistrictVenue.entries) {
+                val t = GlMath.rayIntersectBox(
+                    ray,
+                    venue.x - venue.width * 0.5f, 0f, venue.z - venue.depth * 0.5f,
+                    venue.x + venue.width * 0.5f, venue.height + 0.8f, venue.z + venue.depth * 0.5f
+                )
+                if (t != null) return RayPickResult.PickedVenue(venue)
+            }
         }
 
         val ground = GlMath.rayIntersectGround(ray, 0.05f) ?: return null
@@ -515,27 +666,52 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         val skyAmb: FloatArray, val gndAmb: FloatArray
     )
 
-    private fun lightingForTime(mood: TimeMood): LightEnv = when (mood) {
-        TimeMood.MORNING -> LightEnv(
-            0.60f, 0.80f, 0.94f,
-            floatArrayOf(0.55f, 0.82f, 0.42f),
-            floatArrayOf(1.00f, 0.97f, 0.90f),
-            floatArrayOf(0.68f, 0.82f, 0.98f),
-            floatArrayOf(0.46f, 0.42f, 0.36f)
-        )
-        TimeMood.GOLDEN -> LightEnv(
-            0.86f, 0.64f, 0.50f,
-            floatArrayOf(-0.68f, 0.45f, 0.58f),
-            floatArrayOf(1.00f, 0.74f, 0.48f),
-            floatArrayOf(0.84f, 0.64f, 0.68f),
-            floatArrayOf(0.42f, 0.32f, 0.28f)
-        )
-        TimeMood.NIGHT -> LightEnv(
-            0.10f, 0.14f, 0.24f,
-            floatArrayOf(0.35f, 0.76f, -0.52f),
-            floatArrayOf(0.46f, 0.54f, 0.76f),
-            floatArrayOf(0.24f, 0.30f, 0.46f),
-            floatArrayOf(0.16f, 0.16f, 0.22f)
-        )
+    private fun lightingForTime(
+        mood: TimeMood,
+        specialDay: SpecialDayTheme = SpecialDayTheme.NONE,
+        foreignRoute: InternationalTrainRoute? = null
+    ): LightEnv {
+        val base = when (mood) {
+            TimeMood.MORNING -> LightEnv(
+                0.60f, 0.80f, 0.94f,
+                floatArrayOf(0.55f, 0.82f, 0.42f),
+                floatArrayOf(1.00f, 0.97f, 0.90f),
+                floatArrayOf(0.68f, 0.82f, 0.98f),
+                floatArrayOf(0.46f, 0.42f, 0.36f)
+            )
+            TimeMood.GOLDEN -> LightEnv(
+                0.86f, 0.64f, 0.50f,
+                floatArrayOf(-0.68f, 0.45f, 0.58f),
+                floatArrayOf(1.00f, 0.74f, 0.48f),
+                floatArrayOf(0.84f, 0.64f, 0.68f),
+                floatArrayOf(0.42f, 0.32f, 0.28f)
+            )
+            TimeMood.NIGHT -> LightEnv(
+                0.10f, 0.14f, 0.24f,
+                floatArrayOf(0.35f, 0.76f, -0.52f),
+                floatArrayOf(0.46f, 0.54f, 0.76f),
+                floatArrayOf(0.24f, 0.30f, 0.46f),
+                floatArrayOf(0.16f, 0.16f, 0.22f)
+            )
+        }
+        if (foreignRoute != null && mood != TimeMood.NIGHT) {
+            return when (foreignRoute) {
+                InternationalTrainRoute.PARIS_MILAN -> base.copy(r = (base.r + 0.08f).coerceAtMost(1f), g = (base.g - 0.02f).coerceAtLeast(0f), b = (base.b + 0.06f).coerceAtMost(1f))
+                InternationalTrainRoute.VIENNA_BUDAPEST -> base.copy(r = (base.r + 0.06f).coerceAtMost(1f), g = (base.g + 0.03f).coerceAtMost(1f))
+                InternationalTrainRoute.SOFIA_BUCHAREST -> base.copy(g = (base.g + 0.05f).coerceAtMost(1f), b = (base.b + 0.04f).coerceAtMost(1f))
+                InternationalTrainRoute.TBILISI_BAKU -> base.copy(r = (base.r + 0.04f).coerceAtMost(1f), b = (base.b + 0.05f).coerceAtMost(1f))
+                InternationalTrainRoute.ATHENS_THESSALONIKI -> base.copy(r = (base.r + 0.05f).coerceAtMost(1f), g = (base.g + 0.04f).coerceAtMost(1f), b = (base.b + 0.08f).coerceAtMost(1f))
+                InternationalTrainRoute.VENICE_ROME -> base.copy(r = (base.r + 0.07f).coerceAtMost(1f), g = (base.g + 0.02f).coerceAtMost(1f), b = (base.b + 0.05f).coerceAtMost(1f))
+            }
+        }
+        return when {
+            specialDay.isRomanticDay && mood != TimeMood.NIGHT ->
+                base.copy(r = (base.r + 0.08f).coerceAtMost(1f), g = (base.g - 0.02f).coerceAtLeast(0f), b = (base.b + 0.03f).coerceAtMost(1f))
+            specialDay.isReligiousEid && mood == TimeMood.GOLDEN ->
+                base.copy(r = (base.r + 0.05f).coerceAtMost(1f), g = (base.g + 0.04f).coerceAtMost(1f))
+            specialDay.isNationalHoliday && mood == TimeMood.NIGHT ->
+                base.copy(r = (base.r + 0.05f).coerceAtMost(1f), g = (base.g + 0.02f).coerceAtMost(1f), b = (base.b + 0.04f).coerceAtMost(1f))
+            else -> base
+        }
     }
 }

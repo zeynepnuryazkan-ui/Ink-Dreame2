@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsBoat
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Pool
 import androidx.compose.material.icons.rounded.SentimentVerySatisfied
 import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,10 +55,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FurnitureKind
 import com.example.data.model.PlacedFurniture
 import com.example.data.model.PlayerProfile
 import com.example.data.model.SimNpcState
 import com.example.data.model.SimRole
+import com.example.data.model.SpecialDayTheme
 import com.example.data.model.StreetCatState
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
@@ -76,6 +81,7 @@ fun SimsPieActionCard(
     profile: PlayerProfile,
     onDismiss: () -> Unit,
     onUseFurniture: (PlacedFurniture) -> Unit,
+    onUseFurnitureWithSpouse: (PlacedFurniture) -> Unit = {},
     onEditFurnitureInBuild: (PlacedFurniture) -> Unit,
     onStoreFurniture: (PlacedFurniture) -> Unit,
     onSimInteraction: (SimNpcState, SimInteraction) -> Unit,
@@ -83,6 +89,7 @@ fun SimsPieActionCard(
     onPetCat: (StreetCatState) -> Unit = {},
     onBoardVehicle: (VehicleState) -> Unit = {},
     onSwimInPool: () -> Unit = {},
+    activeSpecialDay: SpecialDayTheme = SpecialDayTheme.NONE,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onDismiss() }
@@ -141,6 +148,25 @@ fun SimsPieActionCard(
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(item.kind.actionLabel, style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    if ((item.kind == FurnitureKind.BED || item.kind == FurnitureKind.SOFA) && profile.spouseName.isNotBlank()) {
+                        Button(
+                            onClick = { onUseFurnitureWithSpouse(item) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RoseWedding),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pie_use_furniture_spouse_button")
+                        ) {
+                            Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "${profile.spouseName} ile Birlikte ${if (item.kind == FurnitureKind.BED) "Uyu" else "Dinlen"}",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -206,6 +232,28 @@ fun SimsPieActionCard(
                         }
                         PieButton(Icons.Rounded.ThumbUp, "İltifat Et", Terracotta, Modifier.weight(1f)) {
                             onSimInteraction(sim, SimInteraction.COMPLIMENT)
+                        }
+                    }
+
+                    if (activeSpecialDay != SpecialDayTheme.NONE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PieButton(
+                                Icons.Rounded.Celebration,
+                                activeSpecialDay.greetActionLabel,
+                                Color(0xFFD49B35),
+                                Modifier.weight(1f),
+                                textDark = true
+                            ) {
+                                onSimInteraction(sim, SimInteraction.HOLIDAY_GREET)
+                            }
+                            PieButton(
+                                Icons.Rounded.CardGiftcard,
+                                "Özel Hediye",
+                                RoseWedding,
+                                Modifier.weight(1f)
+                            ) {
+                                onSimInteraction(sim, SimInteraction.HOLIDAY_GIFT)
+                            }
                         }
                     }
 
@@ -282,7 +330,7 @@ fun SimsPieActionCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (v.isPublisher) "Yürü & Kurulla Görüş" else "Yürü & Ziyaret Et",
+                            text = if (v.isPublisher) "Yürü & Kurulla Görüş" else "Yürü & İçeri Gir",
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -333,9 +381,11 @@ fun SimsPieActionCard(
                 is WorldTapTarget.Vehicle -> {
                     val vehicle = target.vehicle
                     val isFerry = vehicle.kind == VehicleKind.FERRY
+                    val isTrain = vehicle.kind == VehicleKind.EXPRESS_TRAIN
                     val isTaxi = vehicle.kind == VehicleKind.TAXI
                     val icon = when (vehicle.kind) {
                         VehicleKind.FERRY -> Icons.Rounded.DirectionsBoat
+                        VehicleKind.EXPRESS_TRAIN -> Icons.Rounded.Train
                         VehicleKind.TAXI -> Icons.Rounded.LocalTaxi
                         else -> Icons.Rounded.DirectionsCar
                     }
@@ -350,15 +400,16 @@ fun SimsPieActionCard(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(if (isFerry) MarmaraTeal else BrassGold)
+                                    .background(if (isFerry) MarmaraTeal else if (isTrain) Terracotta else BrassGold)
                             ) {
-                                Icon(icon, contentDescription = null, tint = if (isFerry) SurfaceWhite else InkNavyDeep, modifier = Modifier.size(20.dp))
+                                Icon(icon, contentDescription = null, tint = if (isFerry || isTrain) SurfaceWhite else InkNavyDeep, modifier = Modifier.size(20.dp))
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
                                     text = when {
                                         isFerry -> "Şehir Hatları Vapuru"
+                                        isTrain -> "Uluslararası Ekspres Tren"
                                         isTaxi -> "İstanbul Sarı Taksi"
                                         else -> "Otomobil"
                                     },
@@ -366,7 +417,11 @@ fun SimsPieActionCard(
                                     color = ParchmentLight
                                 )
                                 Text(
-                                    text = if (isFerry) "Karaköy / Beşiktaş seferi · Çay & simit" else "Gaz, fren, direksiyon & otomatik park",
+                                    text = when {
+                                        isFerry -> "Karaköy / Beşiktaş seferi · Çay & simit"
+                                        isTrain -> "Sofya · Viyana · Paris · Tiflis ekspresi"
+                                        else -> "Gaz, fren, direksiyon & otomatik park"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = BrassGold
                                 )
@@ -380,8 +435,8 @@ fun SimsPieActionCard(
                         onClick = { onBoardVehicle(vehicle) },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isFerry) MarmaraTeal else BrassGold,
-                            contentColor = if (isFerry) SurfaceWhite else InkNavyDeep
+                            containerColor = if (isFerry) MarmaraTeal else if (isTrain) Terracotta else BrassGold,
+                            contentColor = if (isFerry || isTrain) SurfaceWhite else InkNavyDeep
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -391,7 +446,12 @@ fun SimsPieActionCard(
                         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isFerry) "Vapura Bin (35 ₺)" else if (isTaxi) "Taksiye Bin & Sür" else "Arabayı Sür",
+                            text = when {
+                                isFerry -> "Vapura Bin (35 ₺)"
+                                isTrain -> "Bilet Gişesi & Ekspres"
+                                isTaxi -> "Taksiye Bin & Sür"
+                                else -> "Arabayı Sür"
+                            },
                             fontWeight = FontWeight.Bold
                         )
                     }

@@ -1,15 +1,23 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,21 +40,41 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bathtub
+import androidx.compose.material.icons.rounded.Bed
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.Chair
+import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.LocalDining
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.RotateLeft
 import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Shower
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Train
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Wash
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,18 +84,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FurnitureKind
+import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.PlayerProfile
+import com.example.data.model.PublishingStage
+import com.example.data.model.SpecialDayTheme
+import com.example.data.model.TrainCarArea
 import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
 import com.example.ui.gl.SimsGLSurfaceView
@@ -79,7 +125,12 @@ import com.example.ui.hud.VehicleProximityPill
 import com.example.ui.panels.BuildBuyDock
 import com.example.ui.panels.CinemaSheet
 import com.example.ui.panels.CourthouseSheet
+import com.example.ui.panels.DockedFerryDistrictHud
+import com.example.ui.panels.DockedForeignPlazaHud
+import com.example.ui.panels.ForeignPublisherSheet
+import com.example.ui.panels.ForeignStopPromptDialog
 import com.example.ui.panels.HospitalSheet
+import com.example.ui.panels.VenueInteriorSheet
 import com.example.ui.panels.IstanbulDistrictMapSheet
 import com.example.ui.panels.OfflineWelcomeDialog
 import com.example.ui.panels.PharmacySheet
@@ -88,10 +139,14 @@ import com.example.ui.panels.PublishingSheet
 import com.example.ui.panels.ShowcaseSheet
 import com.example.ui.panels.SimsPieActionCard
 import com.example.ui.panels.SocialSheet
+import com.example.ui.panels.TrainTicketSheet
+import com.example.ui.panels.TravelNotebookSheet
 import com.example.ui.panels.VisualNovelSheet
 import com.example.ui.panels.WritingDeskOverlay
 import com.example.ui.creator.CharacterCreatorScreen
 import com.example.ui.panels.ExpansionSheet
+import com.example.ui.panels.SpecialDaysSheet
+import com.example.ui.panels.specialDayIcon
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkNavy
 import com.example.ui.theme.InkNavyDeep
@@ -116,6 +171,8 @@ fun GameWorldScreen(
     val isSprinting by viewModel.isSprinting.collectAsStateWithLifecycle()
     val isSeated by viewModel.isSeated.collectAsStateWithLifecycle()
     val isSleeping by viewModel.isSleeping.collectAsStateWithLifecycle()
+    val isBathing by viewModel.isBathing.collectAsStateWithLifecycle()
+    val activeHomeActivity by viewModel.activeHomeActivity.collectAsStateWithLifecycle()
     val activeActionLabel by viewModel.activeActionLabel.collectAsStateWithLifecycle()
 
     val cameraMode by viewModel.cameraMode.collectAsStateWithLifecycle()
@@ -155,17 +212,26 @@ fun GameWorldScreen(
     val socialEvents by viewModel.socialEvents.collectAsStateWithLifecycle()
     val showcaseBooks by viewModel.showcaseBooks.collectAsStateWithLifecycle()
     val activeDeskVenue by viewModel.activeDeskVenue.collectAsStateWithLifecycle()
+    val activeInteriorVenue by viewModel.activeInteriorVenue.collectAsStateWithLifecycle()
+    val venueInteriorFeedback by viewModel.venueInteriorFeedback.collectAsStateWithLifecycle()
     val activeManuscript by viewModel.activeManuscript.collectAsStateWithLifecycle()
     val publisherMeeting by viewModel.publisherMeeting.collectAsStateWithLifecycle()
     val offlineSummary by viewModel.offlineSummary.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val activeVehicleSession by viewModel.activeVehicleSession.collectAsStateWithLifecycle()
+    val dockedForeignRoute by viewModel.dockedForeignRoute.collectAsStateWithLifecycle()
+    val foreignStopPrompt by viewModel.foreignStopPrompt.collectAsStateWithLifecycle()
+    val dockedFerryRoute by viewModel.dockedFerryRoute.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
     val savedCharacters by viewModel.savedCharacters.collectAsStateWithLifecycle()
     val isSavingCharacter by viewModel.isCreatingCharacter.collectAsStateWithLifecycle()
     val creatorError by viewModel.creatorError.collectAsStateWithLifecycle()
+    val activeSpecialDay by viewModel.activeSpecialDay.collectAsStateWithLifecycle()
+    val specialDayOverride by viewModel.specialDayOverride.collectAsStateWithLifecycle()
+    val claimedSpecialDayGifts by viewModel.claimedSpecialDayGifts.collectAsStateWithLifecycle()
+    val treatedSpecialDayKeys by viewModel.treatedSpecialDayKeys.collectAsStateWithLifecycle()
 
     val simMood = remember(profile, activeActionLabel) { computeSimMood(profile, activeActionLabel) }
     val (moodBonusPct, moodBonusLabel) = remember(simMood, simMinuteOfDay) {
@@ -188,6 +254,7 @@ fun GameWorldScreen(
         isRunning = isSprinting,
         isSeated = isSeated,
         isSleeping = isSleeping,
+        isBathing = isBathing,
         simMood = simMood,
         simNpcs = simNpcs,
         onlineOthers = onlinePlayers,
@@ -206,10 +273,167 @@ fun GameWorldScreen(
         timeSec = worldTime,
         activeVehicleId = activeVehicleSession?.vehicleId,
         activeVehicleKind = activeVehicleSession?.kind,
-        activeVehicleBob = activeVehicleObj?.bobOffset ?: 0f
+        activeVehicleBob = activeVehicleObj?.bobOffset ?: 0f,
+        specialDay = activeSpecialDay,
+        ferrySeatArea = activeVehicleSession?.ferrySeatArea ?: com.example.data.model.FerrySeatArea.OPEN_DECK,
+        ferryTeaSimitServed = activeVehicleSession?.teaSimitEnjoyed == true,
+        trainCarArea = activeVehicleSession?.trainCarArea ?: TrainCarArea.COMPARTMENT,
+        trainRoute = activeVehicleSession?.trainRoute,
+        trainPhase = activeVehicleSession?.trainPhase,
+        trainDiningServed = activeVehicleSession?.diningCarEnjoyed == true,
+        dockedForeignRoute = dockedForeignRoute,
+        dockedFerryRoute = dockedFerryRoute
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val focusRequester = remember { FocusRequester() }
+    val heldMoveKeys = remember { mutableStateListOf<Key>() }
+
+    fun syncKeyboardMovement() {
+        var dx = 0f
+        var dy = 0f
+        if (Key.A in heldMoveKeys || Key.DirectionLeft in heldMoveKeys) dx -= 1f
+        if (Key.D in heldMoveKeys || Key.DirectionRight in heldMoveKeys) dx += 1f
+        if (Key.W in heldMoveKeys || Key.DirectionUp in heldMoveKeys) dy -= 1f
+        if (Key.S in heldMoveKeys || Key.DirectionDown in heldMoveKeys) dy += 1f
+
+        if (activeVehicleSession != null) {
+            val throttle = -dy
+            val steer = dx
+            viewModel.setDriveControls(throttle, steer)
+        } else {
+            val len = hypot(dx, dy)
+            if (len > 1f) {
+                viewModel.setJoystick(dx / len, dy / len)
+            } else {
+                viewModel.setJoystick(dx, dy)
+            }
+        }
+    }
+
+    LaunchedEffect(activePanel) {
+        if (activePanel == ActivePanel.NONE) {
+            runCatching { focusRequester.requestFocus() }
+        } else {
+            heldMoveKeys.clear()
+            viewModel.setJoystick(0f, 0f)
+            if (activeVehicleSession != null) {
+                viewModel.setDriveControls(0f, 0f)
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                val key = ev.key
+                if (ev.type == KeyEventType.KeyDown) {
+                    if (key == Key.Escape) {
+                        when {
+                            activePanel != ActivePanel.NONE -> viewModel.closePanel()
+                            worldTapTarget != null -> viewModel.dismissTapTarget()
+                            activeDrawer != HudDrawerTab.NONE -> viewModel.closeDrawer()
+                            isSleeping -> viewModel.wakeUp()
+                            activeVehicleSession != null -> viewModel.exitVehicle()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+
+                    // Never hijack letter/movement keys while an overlay panel or text input is open
+                    if (activePanel != ActivePanel.NONE) {
+                        return@onPreviewKeyEvent false
+                    }
+
+                    when (key) {
+                        Key.W, Key.A, Key.S, Key.D,
+                        Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
+                            if (key !in heldMoveKeys) heldMoveKeys.add(key)
+                            syncKeyboardMovement()
+                            true
+                        }
+                        Key.ShiftLeft, Key.ShiftRight -> {
+                            if (!isSprinting) viewModel.toggleSprint()
+                            true
+                        }
+                        Key.Q -> {
+                            viewModel.rotateCamera(-0.28f)
+                            true
+                        }
+                        Key.E -> {
+                            viewModel.rotateCamera(0.28f)
+                            true
+                        }
+                        Key.Equals, Key.Plus, Key.NumPadAdd -> {
+                            viewModel.adjustZoom(0.22f)
+                            true
+                        }
+                        Key.Minus, Key.NumPadSubtract -> {
+                            viewModel.adjustZoom(-0.22f)
+                            true
+                        }
+                        Key.C -> {
+                            viewModel.cycleCameraMode()
+                            true
+                        }
+                        Key.V -> {
+                            viewModel.cycleWallVisibility()
+                            true
+                        }
+                        Key.M -> {
+                            viewModel.openPanel(ActivePanel.WORLD_MAP)
+                            true
+                        }
+                        Key.T -> {
+                            viewModel.openTrainTicketOffice()
+                            true
+                        }
+                        Key.N -> {
+                            viewModel.openTravelNotebook()
+                            true
+                        }
+                        Key.H -> {
+                            if (activeVehicleSession != null) {
+                                viewModel.honkOrWhistle()
+                                true
+                            } else false
+                        }
+                        Key.L -> {
+                            if (activeVehicleSession != null) {
+                                viewModel.toggleHeadlights()
+                                true
+                            } else false
+                        }
+                        Key.F -> {
+                            if (activeVehicleSession != null) {
+                                viewModel.exitVehicle()
+                                true
+                            } else false
+                        }
+                        else -> false
+                    }
+                } else if (ev.type == KeyEventType.KeyUp) {
+                    when (key) {
+                        Key.W, Key.A, Key.S, Key.D,
+                        Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
+                            heldMoveKeys.remove(key)
+                            syncKeyboardMovement()
+                            activePanel == ActivePanel.NONE
+                        }
+                        Key.ShiftLeft, Key.ShiftRight -> {
+                            if (isSprinting) viewModel.toggleSprint()
+                            activePanel == ActivePanel.NONE
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+    ) {
+        val isWideLandscape = maxWidth >= 700.dp && maxWidth > maxHeight
+
         // True OpenGL ES 2.0 3D World Engine with 360° camera orbit, pinch zoom, and 3D raycasting
         SimsGLSurfaceView(
             snapshot = renderSnapshot,
@@ -259,6 +483,46 @@ fun GameWorldScreen(
                                     Icon(Icons.Rounded.Map, contentDescription = "İstanbul Haritası", tint = BrassGold, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text("İstanbul", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            if (dockedForeignRoute == null && dockedFerryRoute == null) {
+                                Surface(
+                                    onClick = viewModel::openTrainTicketOffice,
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFF7B3B28),
+                                    border = BorderStroke(1.2.dp, BrassGold),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("top_bar_express_train_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.Train, contentDescription = "Ekspres Gar ve Yurtdışı Trenleri", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Ekspres Gar", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                onClick = viewModel::openTravelNotebook,
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF5D3E24),
+                                border = BorderStroke(1.2.dp, BrassGold),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_bar_travel_notebook_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.AutoStories, contentDescription = "Seyahat Defteri ve Kartpostallar", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Seyahat Defteri", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -394,6 +658,36 @@ fun GameWorldScreen(
                                      Text("Stüdyo", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
                                  }
                              }
+
+                             val holidayAccent = parseHexColor(activeSpecialDay.accentHex, BrassGold)
+                             Surface(
+                                 onClick = { viewModel.openPanel(ActivePanel.SPECIAL_DAYS) },
+                                 shape = RoundedCornerShape(50),
+                                 color = if (activeSpecialDay != SpecialDayTheme.NONE) holidayAccent.copy(alpha = 0.90f) else InkNavyDeep.copy(alpha = 0.92f),
+                                 border = BorderStroke(1.2.dp, if (activeSpecialDay != SpecialDayTheme.NONE) ParchmentLight else BrassGold.copy(alpha = 0.75f)),
+                                 modifier = Modifier
+                                     .height(48.dp)
+                                     .testTag("top_bar_special_days_button")
+                             ) {
+                                 Row(
+                                     modifier = Modifier.padding(horizontal = 12.dp),
+                                     verticalAlignment = Alignment.CenterVertically
+                                 ) {
+                                     Icon(
+                                         imageVector = specialDayIcon(activeSpecialDay),
+                                         contentDescription = "Özel Günler ve Bayramlar",
+                                         tint = if (activeSpecialDay != SpecialDayTheme.NONE) ParchmentLight else BrassGold,
+                                         modifier = Modifier.size(18.dp)
+                                     )
+                                     Spacer(modifier = Modifier.width(5.dp))
+                                     Text(
+                                         text = if (activeSpecialDay != SpecialDayTheme.NONE) activeSpecialDay.shortLabel else "Özel Gün",
+                                         style = MaterialTheme.typography.labelMedium,
+                                         color = ParchmentLight,
+                                         fontWeight = FontWeight.Bold
+                                     )
+                                 }
+                             }
                         } else {
                             Surface(
                                 shape = RoundedCornerShape(50),
@@ -521,8 +815,21 @@ fun GameWorldScreen(
                     onHonkOrWhistle = viewModel::honkOrWhistle,
                     onAutoDriveTo = viewModel::autoDriveToVenue,
                     onSelectFerryRoute = viewModel::selectFerryRoute,
+                    onSelectFerrySeatArea = viewModel::selectFerrySeatArea,
                     onStartFerryNow = viewModel::startFerryVoyageNow,
                     onEnjoyTeaSimit = viewModel::enjoyFerryTeaAndSimit,
+                    onExploreRemoteLandmark = { viewModel.exploreRemoteFerryLandmark() },
+                    onOpenRemotePublisher = { viewModel.openRemoteFerryPublisher() },
+                    onWriteAtRemoteCafe = { viewModel.writeAtRemoteFerryCafe() },
+                    onDisembarkFerry = viewModel::disembarkOntoFerryDistrict,
+                    onSelectTrainCarArea = viewModel::selectTrainCarArea,
+                    onStartTrainNow = viewModel::startTrainVoyageNow,
+                    onEnjoyTrainDiningCar = viewModel::enjoyTrainDiningCar,
+                    onWriteOnTrain = viewModel::writeOnExpressTrain,
+                    onExploreForeignLandmark = { viewModel.exploreForeignCityLandmark() },
+                    onOpenForeignPublisher = viewModel::openForeignPublisherPanel,
+                    onWriteAtForeignCafe = { viewModel.writeAtForeignCityCafe() },
+                    onDisembarkForeign = viewModel::disembarkOntoForeignPlatform,
                     onExitVehicle = viewModel::exitVehicle,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -559,6 +866,25 @@ fun GameWorldScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (activeDrawer == HudDrawerTab.NONE) {
+                        dockedForeignRoute?.let { foreignRoute ->
+                            DockedForeignPlazaHud(
+                                route = foreignRoute,
+                                onExplore = { viewModel.exploreForeignCityLandmark(foreignRoute) },
+                                onWriteCafe = { viewModel.writeAtForeignCityCafe(foreignRoute) },
+                                onOpenPublisher = viewModel::openForeignPublisherPanel,
+                                onBoardReturnTrain = { viewModel.reboardTrainForReturn(foreignRoute) },
+                                onOpenNotebook = viewModel::openTravelNotebook
+                            )
+                        }
+                        dockedFerryRoute?.let { ferryRoute ->
+                            DockedFerryDistrictHud(
+                                route = ferryRoute,
+                                onExplore = { viewModel.exploreRemoteFerryLandmark(ferryRoute) },
+                                onWriteCafe = { viewModel.writeAtRemoteFerryCafe(ferryRoute) },
+                                onOpenPublisher = { viewModel.openRemoteFerryPublisher(ferryRoute) },
+                                onBoardReturnFerry = { viewModel.reboardFerryForReturn(ferryRoute) }
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -567,11 +893,31 @@ fun GameWorldScreen(
                             verticalAlignment = Alignment.Bottom
                         ) {
                             VirtualJoystick(onMove = viewModel::setJoystick)
-                            vehiclePrompt?.let { prompt ->
-                                VehicleProximityPill(
-                                    prompt = prompt,
-                                    onBoard = viewModel::boardVehicleById
-                                )
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                vehiclePrompt?.let { prompt ->
+                                    VehicleProximityPill(
+                                        prompt = prompt,
+                                        onBoard = viewModel::boardVehicleById
+                                    )
+                                }
+                                if (isWideLandscape && !isBuildMode) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = InkNavyDeep.copy(alpha = 0.72f),
+                                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.45f)),
+                                        modifier = Modifier.testTag("pc_keyboard_hints_pill")
+                                    ) {
+                                        Text(
+                                            text = "PC: WASD/Ok: Yürü • Shift: Koş • Q/E: Kamera • Tekerlek: Zoom • M: Harita",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ParchmentLight.copy(alpha = 0.9f),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -623,6 +969,7 @@ fun GameWorldScreen(
                     profile = profile,
                     onDismiss = viewModel::dismissTapTarget,
                     onUseFurniture = viewModel::useFurniture,
+                    onUseFurnitureWithSpouse = viewModel::useFurnitureWithSpouse,
                     onEditFurnitureInBuild = { item -> viewModel.enterBuildMode(item.id) },
                     onStoreFurniture = viewModel::storeFurnitureToInventory,
                     onSimInteraction = viewModel::interactWithNpc,
@@ -630,10 +977,51 @@ fun GameWorldScreen(
                     onPetCat = viewModel::petCat,
                     onBoardVehicle = { vehicle -> viewModel.boardVehicleById(vehicle.id) },
                     onSwimInPool = viewModel::swimInPool,
+                    activeSpecialDay = activeSpecialDay,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = 20.dp)
                 )
+            }
+
+            if (isSleeping) {
+                SleepNightAtmosphereOverlay(modifier = Modifier.fillMaxSize())
+            }
+
+            val currentActivity = activeHomeActivity
+            if (currentActivity != null) {
+                ActiveHomeActivityCard(
+                    activity = currentActivity,
+                    onCancel = viewModel::wakeUp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 112.dp)
+                )
+            } else if (isSleeping) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 120.dp)
+                ) {
+                    Surface(
+                        onClick = viewModel::wakeUp,
+                        shape = RoundedCornerShape(50),
+                        color = Terracotta,
+                        border = BorderStroke(1.5.dp, BrassGold),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.testTag("wake_up_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Face, contentDescription = null, tint = ParchmentLight, modifier = Modifier.size(20.dp))
+                            Text("Uyan / Yataktan Kalk", style = MaterialTheme.typography.titleMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
 
             val pendingIncome by viewModel.pendingBulkIncome.collectAsStateWithLifecycle()
@@ -739,6 +1127,7 @@ fun GameWorldScreen(
                     onClose = viewModel::closePanel,
                     onSendChat = viewModel::sendChat,
                     onSendFriendRequest = viewModel::sendFriendRequest,
+                    onSendFriendRequestByCode = viewModel::sendFriendRequestByCode,
                     onBuyCoffee = viewModel::buyCoffeeFor,
                     onSendMarriageProposal = viewModel::sendMarriageProposal,
                     onRespondEvent = viewModel::respondToSocialEvent
@@ -800,7 +1189,9 @@ fun GameWorldScreen(
                     profile = profile,
                     onClose = viewModel::closePanel,
                     onTreatStandard = { viewModel.treatAtHospital(false) },
-                    onTreatVip = { viewModel.treatAtHospital(true) }
+                    onTreatVip = { viewModel.treatAtHospital(true) },
+                    onCheckupExam = viewModel::performHospitalCheckupExam,
+                    onCounselingSession = viewModel::performHospitalCounseling
                 )
             }
             ActivePanel.PHARMACY -> {
@@ -859,12 +1250,82 @@ fun GameWorldScreen(
                     onDeleteCharacterSlot = viewModel::deleteCharacterSlot
                 )
             }
+            ActivePanel.SPECIAL_DAYS -> {
+                val dayKey = "${activeSpecialDay.name}_$simDay"
+                SpecialDaysSheet(
+                    activeDay = activeSpecialDay,
+                    selectedOverride = specialDayOverride,
+                    giftClaimed = dayKey in claimedSpecialDayGifts,
+                    treatDoneToday = dayKey in treatedSpecialDayKeys,
+                    simDay = simDay,
+                    onSelectOverride = viewModel::selectSpecialDayOverride,
+                    onClaimGift = viewModel::claimSpecialDayGift,
+                    onPerformTreat = viewModel::performSpecialDayTreat,
+                    onClose = viewModel::closePanel
+                )
+            }
+            ActivePanel.TRAIN_TICKET -> {
+                TrainTicketSheet(
+                    profile = profile,
+                    onSelectRoute = viewModel::boardExpressTrain,
+                    onOpenTravelNotebook = viewModel::openTravelNotebook,
+                    onClose = viewModel::closePanel
+                )
+            }
+            ActivePanel.TRAVEL_NOTEBOOK -> {
+                TravelNotebookSheet(
+                    profile = profile,
+                    onSelectRouteToBoard = { route ->
+                        viewModel.closePanel()
+                        viewModel.boardExpressTrain(route)
+                    },
+                    onClose = viewModel::closePanel
+                )
+            }
+            ActivePanel.FOREIGN_PUBLISHER -> {
+                val activeRoute = activeVehicleSession?.trainRoute
+                    ?: dockedForeignRoute
+                    ?: InternationalTrainRoute.SOFIA_BUCHAREST
+                ForeignPublisherSheet(
+                    route = activeRoute,
+                    profile = profile,
+                    manuscripts = manuscripts,
+                    onSignTranslation = viewModel::signForeignTranslationContract,
+                    onOpenDirectPitch = { viewModel.openForeignPublisherMeeting(activeRoute) },
+                    onClose = viewModel::closePanel
+                )
+            }
+            ActivePanel.VENUE_INTERIOR -> {
+                activeInteriorVenue?.let { venue ->
+                    VenueInteriorSheet(
+                        venue = venue,
+                        profile = profile,
+                        lastFeedback = venueInteriorFeedback,
+                        onPerformAction = viewModel::performVenueInteriorAction,
+                        onClose = viewModel::closePanel
+                    )
+                }
+            }
             ActivePanel.JEWELER -> Unit
             ActivePanel.NONE -> Unit
         }
 
         offlineSummary?.let { summary ->
             OfflineWelcomeDialog(summary = summary, onDismiss = viewModel::dismissOfflineSummary)
+        }
+
+        foreignStopPrompt?.let { stopPrompt ->
+            val activeDraftTitle = remember(manuscripts) {
+                manuscripts.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }?.title
+            }
+            ForeignStopPromptDialog(
+                prompt = stopPrompt,
+                profile = profile,
+                activeDraftTitle = activeDraftTitle,
+                onSelectTheme = viewModel::completeForeignLandmarkObservation,
+                onCafeAction = viewModel::completeForeignCafeStop,
+                onDismiss = viewModel::dismissForeignStopPrompt
+            )
         }
     }
 }
@@ -913,3 +1374,181 @@ private fun VirtualJoystick(
         )
     }
 }
+
+@Composable
+private fun SleepNightAtmosphereOverlay(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "sleep_zzz")
+    val drift1 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        label = "zzz1"
+    )
+    val drift2 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, delayMillis = 800, easing = LinearEasing), RepeatMode.Restart),
+        label = "zzz2"
+    )
+    val drift3 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, delayMillis = 1600, easing = LinearEasing), RepeatMode.Restart),
+        label = "zzz3"
+    )
+
+    Box(
+        modifier = modifier.background(
+            Brush.radialGradient(
+                colors = listOf(
+                    Color(0x0D0A1024),
+                    Color(0x450A1024),
+                    Color(0x66060916)
+                )
+            )
+        )
+    ) {
+        val particles = listOf(
+            Triple(drift1, -18f, 22),
+            Triple(drift2, 16f, 28),
+            Triple(drift3, -4f, 18)
+        )
+        particles.forEach { (p, xOff, fontSp) ->
+            Text(
+                text = "Z",
+                color = BrassGold,
+                fontSize = fontSp.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(x = (xOff + p * 18f).dp, y = (-50f - p * 95f).dp)
+                    .alpha((1f - p).coerceIn(0f, 1f) * 0.92f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveHomeActivityCard(
+    activity: ActiveHomeActivity,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val icon = when (activity.kind) {
+        FurnitureKind.BED -> Icons.Rounded.Bed
+        FurnitureKind.SHOWER -> Icons.Rounded.Shower
+        FurnitureKind.BATHTUB -> Icons.Rounded.Bathtub
+        FurnitureKind.STOVE -> Icons.Rounded.Restaurant
+        FurnitureKind.DINING_TABLE -> Icons.Rounded.LocalDining
+        FurnitureKind.FRIDGE -> Icons.Rounded.Kitchen
+        FurnitureKind.ESPRESSO -> Icons.Rounded.LocalCafe
+        FurnitureKind.TOILET -> Icons.Rounded.Wash
+        FurnitureKind.SOFA -> Icons.Rounded.Chair
+        FurnitureKind.TV_UNIT -> Icons.Rounded.Tv
+        FurnitureKind.BOOKCASE -> Icons.Rounded.MenuBook
+        FurnitureKind.EASEL -> Icons.Rounded.Brush
+        FurnitureKind.PIANO -> Icons.Rounded.MusicNote
+        FurnitureKind.CRIB -> Icons.Rounded.ChildCare
+        FurnitureKind.PLANT -> Icons.Rounded.Spa
+        else -> Icons.Rounded.AutoAwesome
+    }
+    val accentCol = when (activity.kind) {
+        FurnitureKind.BED -> BrassGold
+        FurnitureKind.SHOWER, FurnitureKind.BATHTUB, FurnitureKind.TOILET -> Color(0xFF6BC5D2)
+        FurnitureKind.STOVE, FurnitureKind.DINING_TABLE, FurnitureKind.FRIDGE -> Color(0xFFF0B865)
+        else -> Color(0xFF7FD18B)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = InkNavyDeep.copy(alpha = 0.94f),
+        border = BorderStroke(1.5.dp, accentCol.copy(alpha = 0.78f)),
+        shadowElevation = 14.dp,
+        modifier = modifier
+            .widthIn(max = 380.dp)
+            .fillMaxWidth()
+            .testTag("active_home_activity_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(accentCol.copy(alpha = 0.2f))
+                ) {
+                    Icon(icon, contentDescription = null, tint = accentCol, modifier = Modifier.size(22.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = activity.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ParchmentLight,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${activity.needLabel}: %${activity.currentValue}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accentCol,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (activity.isSleepSpeedBoosted) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = BrassGold.copy(alpha = 0.2f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Rounded.FastForward, contentDescription = null, tint = BrassGold, modifier = Modifier.size(12.dp))
+                                    Text("Hızlı Zaman", style = MaterialTheme.typography.labelSmall, color = BrassGold)
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onCancel,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, accentCol.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ParchmentLight),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag(if (activity.kind == FurnitureKind.BED) "wake_up_button" else "cancel_activity_button")
+                ) {
+                    Icon(
+                        if (activity.kind == FurnitureKind.BED) Icons.Rounded.Face else Icons.Rounded.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (activity.kind == FurnitureKind.BED) "Uyan" else "Kalk", fontWeight = FontWeight.Bold)
+                }
+            }
+            LinearProgressIndicator(
+                progress = { activity.progress },
+                color = accentCol,
+                trackColor = ParchmentLight.copy(alpha = 0.16f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+            )
+        }
+    }
+}
+

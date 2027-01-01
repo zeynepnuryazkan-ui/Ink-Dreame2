@@ -536,11 +536,15 @@ enum class DistrictVenue(
     PUB_PERA("Pera Edebiyat", "Yayınevi · Çağdaş Roman & Öykü", -24.0f, -31.0f, 8.6f, 6.8f, 8.4f, "#7C3E4F", "#F2E9DF", "Beyoğlu / Pera", true, "Pera Edebiyat"),
     PUB_BOSPHORUS("Bosphorus Kitap", "Yayınevi · Tarihi Kurgu & Anı", 28.5f, -17.0f, 7.8f, 6.4f, 7.8f, "#2F6E7E", "#E7ECF0", "Karaköy / Galata", true, "Bosphorus Kitap"),
     PUB_MARMARA("Marmara Prestige", "Yayınevi · Çok Satan & Çeviri", 22.0f, -31.0f, 9.0f, 7.0f, 10.6f, "#1B2A38", "#EFE8D6", "Beşiktaş / Boğaz", true, "Marmara Prestige"),
+    PUB_DERGAH("Dergâh & Şehir Monografileri", "Yayınevi · Tarih, Şiir & Şehir Kültürü", 4.0f, 62.0f, 7.8f, 6.2f, 7.4f, "#2A6E55", "#EDEAE2", "Üsküdar / Salacak", true, "Dergâh & Şehir Monografileri"),
+    PUB_BABIALI_CINAR("Babıâli Çınar Yayınları", "Yayınevi · Büyük Dağıtım & Tarihi Roman", -32.0f, 63.0f, 8.4f, 6.6f, 8.8f, "#8A4E28", "#EFECE6", "Eminönü / Babıâli", true, "Babıâli Çınar Yayınları"),
+    PUB_ADA_ESINTISI("Ada Esintisi Yayınları", "Yayınevi · Ada Hikâyeleri & Doğa Edebiyatı", 38.0f, 48.0f, 8.0f, 6.4f, 6.6f, "#3B7A8C", "#F4F7F8", "Büyükada / Adalar", true, "Ada Esintisi Yayınları"),
     HOSPITAL("Moda Hastanesi", "Muayene, enerji & acil şifa", -20.0f, 0.0f, 8.2f, 6.6f, 7.6f, "#D64545", "#F7F9FB", "Kadıköy–Moda"),
     PHARMACY("Moda Eczanesi", "İlaç, vitamin & hijyen seti", -31.5f, 0.0f, 6.4f, 5.4f, 4.6f, "#2E8B57", "#F6FAF7", "Kadıköy–Moda"),
     WORKPLACE("İş & Teknoloji Plazası", "İşçi, Gamer & Mühendis çalışma ofisleri", 20.0f, 0.0f, 7.8f, 6.4f, 11.2f, "#2B4C7E", "#DCE4EC", "Merkez Bulvar"),
     COURTHOUSE("İstanbul Adliyesi", "Hakim davaları & Mal Ayrılığı sözleşmesi", 30.0f, 0.0f, 8.2f, 6.8f, 8.4f, "#8C6B32", "#EFECE6", "Merkez Bulvar"),
-    CINEMA("Moda Sineması", "Vizyon filmleri, patlamış mısır & eğlence", 43.2f, 16.6f, 8.0f, 6.2f, 6.4f, "#8F2438", "#2B2330", "Kadıköy Sahil")
+    CINEMA("Moda Sineması", "Vizyon filmleri, patlamış mısır & eğlence", 43.2f, 16.6f, 8.0f, 6.2f, 6.4f, "#8F2438", "#2B2330", "Kadıköy Sahil"),
+    HAYDARPASA_STATION("Haydarpaşa & Sirkeci Garı", "Uluslararası ekspres trenler & yurtdışı bilet gişesi", 0.0f, -31.5f, 12.8f, 5.8f, 9.6f, "#8C4A32", "#EFE6D4", "Tarihi Gar")
 }
 
 // Compatibility alias for existing panels referencing VenueId/IstanbulDistrict
@@ -743,6 +747,7 @@ data class PlayerProfile(
     val homeWallStyle: String = HomeWallStyle.WARM_PLASTER.name,
     val homeTier: Int = 1,
     val appearanceJson: String = "",
+    val visitedCountries: String = "",
     val lastSeenMs: Long = 0L,
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis()
@@ -750,6 +755,11 @@ data class PlayerProfile(
     fun traitList(): List<SimTrait> = personalityTraits
         .split(",")
         .mapNotNull { code -> SimTrait.entries.firstOrNull { it.name == code.trim() } }
+
+    fun visitedCountryList(): List<String> = visitedCountries
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
 
     fun careerEnum(): SimCareer =
         SimCareer.entries.firstOrNull { it.name == careerId } ?: SimCareer.WRITER
@@ -806,7 +816,16 @@ val TURKISH_PUBLISHERS = listOf(
     PublisherHouse("Bosphorus Kitap", "Tarihi Kurgu & Anı", 60, 15, 22000, "Tarık Aksoy", "Karaköy / Galata", "#2F6E7E"),
     PublisherHouse("Anadolu Kültür", "Şiir, Deneme & Felsefe", 40, 10, 8500, "Hüseyin Bey", "Cağaloğlu / Babıâli", "#4F6F61"),
     PublisherHouse("Moda Çizgi Yayınları", "Modern Şehir Edebiyatı", 30, 11, 7000, "Ece Yılmaz", "Kadıköy–Moda", "#A84A35"),
-    PublisherHouse("Marmara Prestige", "Çok Satan & Çeviri Adayı", 72, 18, 38000, "Kemal Soylu", "Beşiktaş / Boğaz", "#1B2A38")
+    PublisherHouse("Marmara Prestige", "Çok Satan & Çeviri Adayı", 72, 18, 38000, "Kemal Soylu", "Beşiktaş / Boğaz", "#1B2A38"),
+    PublisherHouse("Dergâh & Şehir Monografileri", "Tarih, Şiir & Şehir Kültürü", 50, 14, 16000, "Şinasi Efendi", "Üsküdar / Salacak", "#2A6E55"),
+    PublisherHouse("Babıâli Çınar Yayınları", "Büyük Dağıtım & Tarihi Roman", 65, 17, 32000, "Server Bey", "Eminönü / Babıâli", "#8A4E28"),
+    PublisherHouse("Ada Esintisi Yayınları", "Ada Hikâyeleri & Doğa Edebiyatı", 42, 13, 14000, "Reşat Nuri Bey", "Büyükada / Adalar", "#3B7A8C"),
+    PublisherHouse("Balkan Folio Press", "Balkan Edebiyatı & Çeviri Seçkisi", 45, 16, 28000, "Elena Petrova", "Sofya & Bükreş", "#3E6B5C"),
+    PublisherHouse("Donau Literaturhaus", "Orta Avrupa Klasikleri & Deneme", 58, 18, 44000, "Lukas Weber", "Viyana & Budapeşte", "#8E5C3E"),
+    PublisherHouse("Éditions Lumière Paris", "Dünya Edebiyatı & Ödüllü Roman", 68, 22, 68000, "Claire Moreau", "Paris & Milano", "#7C3E4F"),
+    PublisherHouse("Caucasus İpek Yolu Yayınları", "Doğu-Batı Köprüsü & Şehir Anıları", 50, 17, 34000, "Nino Beridze", "Tiflis & Bakü", "#2F6E7E"),
+    PublisherHouse("Éditions Hestia Athenai", "Ege & Akdeniz Klasikleri", 52, 17, 36000, "Nikos Kazantzakis Varisleri", "Selanik & Atina", "#2D5F8B"),
+    PublisherHouse("Edizioni Serenissima Roma", "İtalyan Rönesans & Sanat Romanı", 70, 22, 72000, "Matteo Rossi", "Venedik & Roma", "#8B3E2F")
 )
 
 data class RingOption(
@@ -905,6 +924,7 @@ data class Manuscript(
     val revisionNote: String = "",
     val signingEventDone: Boolean = false,
     val pendingRoyalty: Int = 0,
+    val translatedLanguages: String = "",
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
@@ -913,6 +933,11 @@ data class Manuscript(
 
     fun modeEnum(): PublisherMode =
         PublisherMode.entries.firstOrNull { it.name == publisherMode } ?: PublisherMode.TRADITIONAL
+
+    fun translatedLanguageList(): List<String> = translatedLanguages
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
 }
 
 data class PlayerPresence(
@@ -1038,7 +1063,7 @@ data class GameToast(
 )
 
 enum class VehicleKind {
-    CAR, TAXI, TRAM, VAN, FERRY
+    CAR, TAXI, TRAM, VAN, FERRY, EXPRESS_TRAIN
 }
 
 data class VehicleState(
@@ -1083,14 +1108,398 @@ enum class FerryPhase(val label: String) {
 enum class FerryRoute(
     val label: String,
     val destinationPier: String,
+    val districtTitle: String,
     val targetX: Float,
     val targetZ: Float,
     val fare: Long,
-    val voyageDurationSec: Float
+    val voyageDurationSec: Float,
+    val landmarkName: String,
+    val publisherHouseName: String,
+    val perkDescription: String
 ) {
-    KARAKOY("Karaköy", "Karaköy İskelesi", -14.0f, 56.0f, 35L, 20f),
-    BESIKTAS("Beşiktaş", "Beşiktaş İskelesi", 18.0f, 56.0f, 45L, 24f)
+    KARAKOY(
+        "Karaköy", "Karaköy İskelesi", "Karaköy & Galata",
+        -14.0f, 56.0f, 35L, 16f,
+        "Galata Kulesi & Kamondo Merdivenleri",
+        "Bosphorus Kitap",
+        "Tarihi kurgu, anı & bohem sanat kafeleri (+İlham)"
+    ),
+    BESIKTAS(
+        "Beşiktaş", "Beşiktaş İskelesi", "Beşiktaş / Boğaz",
+        18.0f, 56.0f, 45L, 18f,
+        "Dolmabahçe Sarayı & Çınaraltı Sahili",
+        "Marmara Prestige",
+        "Popüler çok satanlar, Boğaz havası & geniş okur kitlesi"
+    ),
+    USKUDAR(
+        "Üsküdar", "Salacak İskelesi", "Üsküdar & Salacak",
+        4.0f, 55.0f, 30L, 14f,
+        "Kız Kulesi & Salacak Sahil Yolu",
+        "Dergâh & Şehir Monografileri",
+        "Tarih, tasavvuf, şiir & Kız Kulesi manzarası (+İtibar)"
+    ),
+    EMINONU(
+        "Eminönü", "Sirkeci İskelesi", "Tarihi Yarımada / Babıâli",
+        -32.0f, 56.5f, 40L, 20f,
+        "Mısır Çarşısı & Tarihi Sirkeci Garı",
+        "Babıâli Çınar Yayınları",
+        "Büyük dağıtım ağı, yüksek tiraj & polisiye/tarihi roman (+Okur)"
+    ),
+    ADALAR(
+        "Büyükada", "Büyükada İskelesi", "Prens Adaları",
+        38.0f, 43.5f, 65L, 24f,
+        "Tarihi Ahşap Köşkler & Çam Ormanı",
+        "Ada Esintisi Yayınları",
+        "Ada hikâyeleri, sessizlik, sahil bisikleti & derin odak (+%40 İlham)"
+    )
 }
+
+enum class FerrySeatArea(val label: String) {
+    OPEN_DECK("Açık Güverte"),
+    SALOON("İç Salon")
+}
+
+enum class TrainPhase(val label: String) {
+    AT_TERMINAL("Garda · Biniş"),
+    DEPARTING_ISTANBUL("İstanbul'dan Ayrılıyor"),
+    CROSSING_BORDERS("Sınırlar Aşılıyor"),
+    ARRIVING_FOREIGN("Yabancı Gara Yaklaşıyor"),
+    DOCKED_FOREIGN("Yurtdışı Garında"),
+    RETURNING_ISTANBUL("İstanbul'a Dönüş")
+}
+
+enum class TrainCarArea(val label: String) {
+    COMPARTMENT("Yataklı Kompartıman"),
+    DINING_CAR("Restoran Vagonu"),
+    PANORAMA_LOUNGE("Panoramik Salon")
+}
+
+enum class InternationalTrainRoute(
+    val cityTitle: String,
+    val countryLabel: String,
+    val countryCodes: String,
+    val departureTerminal: String,
+    val destinationStation: String,
+    val languageName: String,
+    val fare: Long,
+    val minReputation: Int,
+    val voyageDurationSec: Float,
+    val landmarkName: String,
+    val secondLandmarkName: String,
+    val literaryCafeName: String,
+    val cafeTreatName: String,
+    val cafeTreatPrice: Long,
+    val localThemeOptions: List<String>,
+    val publisherHouseName: String,
+    val writingMultiplierLabel: String,
+    val accentHex: String
+) {
+    SOFIA_BUCHAREST(
+        cityTitle = "Sofya & Bükreş",
+        countryLabel = "Bulgaristan · Romanya",
+        countryCodes = "BG · RO",
+        departureTerminal = "Sirkeci Garı (Avrupa)",
+        destinationStation = "Sofya Merkez & Bükreş Nord",
+        languageName = "Bulgarca & Rumence",
+        fare = 420L,
+        minReputation = 10,
+        voyageDurationSec = 16f,
+        landmarkName = "Aleksandr Nevski & Sarı Meydan",
+        secondLandmarkName = "Bükreş Zafer Takı",
+        literaryCafeName = "Caru’ cu Bere",
+        cafeTreatName = "Papanasi & Balkan Kahvesi",
+        cafeTreatPrice = 55L,
+        localThemeOptions = listOf(
+            "Altın Kubbe & Balkan Melankolisi",
+            "Sarı Tuğlalı Bulvarların İzleri",
+            "Belle Époque Gar Hikâyeleri"
+        ),
+        publisherHouseName = "Balkan Folio Press",
+        writingMultiplierLabel = "+%30 Balkan İlhamı",
+        accentHex = "#3E6B5C"
+    ),
+    VIENNA_BUDAPEST(
+        cityTitle = "Viyana & Budapeşte",
+        countryLabel = "Avusturya · Macaristan",
+        countryCodes = "AT · HU",
+        departureTerminal = "Sirkeci Garı (Avrupa)",
+        destinationStation = "Wien Hauptbahnhof",
+        languageName = "Almanca & Macarca",
+        fare = 680L,
+        minReputation = 25,
+        voyageDurationSec = 20f,
+        landmarkName = "Viyana Devlet Operası & Stephansdom",
+        secondLandmarkName = "Balıkçı Tabyası (Tuna)",
+        literaryCafeName = "Café Central & New York Café",
+        cafeTreatName = "Viyana Melange & Elmalı Strudel",
+        cafeTreatPrice = 75L,
+        localThemeOptions = listOf(
+            "Avizeler Altında Psikolojik Derinlik",
+            "Tuna Kıyısında İki Başkent Romanı",
+            "Klasik Müzik & Zarafet Çağı"
+        ),
+        publisherHouseName = "Donau Literaturhaus",
+        writingMultiplierLabel = "+%45 Orta Avrupa İlhamı",
+        accentHex = "#8E5C3E"
+    ),
+    PARIS_MILAN(
+        cityTitle = "Paris & Milano",
+        countryLabel = "Fransa · İtalya",
+        countryCodes = "FR · IT",
+        departureTerminal = "Sirkeci Garı (Şark Ekspresi)",
+        destinationStation = "Paris Gare de Lyon",
+        languageName = "Fransızca & İtalyanca",
+        fare = 1150L,
+        minReputation = 55,
+        voyageDurationSec = 24f,
+        landmarkName = "Eyfel Silüeti & Seine Kitapçıları",
+        secondLandmarkName = "Saint-Germain & Metro Kemeri",
+        literaryCafeName = "Café de Flore",
+        cafeTreatName = "Taze Kruvasan & Çift Espresso",
+        cafeTreatPrice = 95L,
+        localThemeOptions = listOf(
+            "Saint-Germain Varoluşçu Sohbeti",
+            "Seine Kıyısı Bouquinistes Notları",
+            "Şark Ekspresi'nde Gece Gizemi"
+        ),
+        publisherHouseName = "Éditions Lumière Paris",
+        writingMultiplierLabel = "+%65 Şark Ekspresi İlhamı",
+        accentHex = "#7C3E4F"
+    ),
+    TBILISI_BAKU(
+        cityTitle = "Tiflis & Bakü",
+        countryLabel = "Gürcistan · Azerbaycan",
+        countryCodes = "GE · AZ",
+        departureTerminal = "Haydarpaşa Garı (Anadolu)",
+        destinationStation = "Tiflis Merkez & Bakü Garı",
+        languageName = "Gürcüce & Azerbaycanca",
+        fare = 540L,
+        minReputation = 15,
+        voyageDurationSec = 18f,
+        landmarkName = "Narikala Kalesi & Abanotubani Hamamları",
+        secondLandmarkName = "Bakü Kız Kulesi (Qız Qalası)",
+        literaryCafeName = "Café Littera (Yazarlar Evi)",
+        cafeTreatName = "Sıcak Haçapuri & Demli Çay",
+        cafeTreatPrice = 60L,
+        localThemeOptions = listOf(
+            "Oymalı Ahşap Balkonların Hafızası",
+            "Kafkas Surlarında Puşkin & Dumas İzleri",
+            "Hazar Efsanesi ve Kız Kulesi"
+        ),
+        publisherHouseName = "Caucasus İpek Yolu Yayınları",
+        writingMultiplierLabel = "+%38 Kafkas İlhamı",
+        accentHex = "#2F6E7E"
+    ),
+    ATHENS_THESSALONIKI(
+        cityTitle = "Selanik & Atina",
+        countryLabel = "Yunanistan",
+        countryCodes = "GR",
+        departureTerminal = "Sirkeci Garı (Ege Ekspresi)",
+        destinationStation = "Atina Larissa & Selanik Garı",
+        languageName = "Yunanca",
+        fare = 480L,
+        minReputation = 18,
+        voyageDurationSec = 17f,
+        landmarkName = "Akropolis & Parthenon Sütunları",
+        secondLandmarkName = "Selanik Beyaz Kule & Aristoteles",
+        literaryCafeName = "Café Taf & Plaka Yazarlar Kahvesi",
+        cafeTreatName = "Frappé & Sıcak Bougatsa",
+        cafeTreatPrice = 50L,
+        localThemeOptions = listOf(
+            "Antik Tiyatroda Trajedi ve Felsefe",
+            "Plaka Sokaklarında Zeytin ve Yasemin Kokusu",
+            "Beyaz Kule'den Ege Ufkuna Bakış"
+        ),
+        publisherHouseName = "Éditions Hestia Athenai",
+        writingMultiplierLabel = "+%35 Ege & Akdeniz İlhamı",
+        accentHex = "#2D5F8B"
+    ),
+    VENICE_ROME(
+        cityTitle = "Venedik & Roma",
+        countryLabel = "İtalya",
+        countryCodes = "IT",
+        departureTerminal = "Sirkeci Garı (Şark Ekspresi)",
+        destinationStation = "Venezia Santa Lucia & Roma Termini",
+        languageName = "İtalyanca",
+        fare = 980L,
+        minReputation = 45,
+        voyageDurationSec = 22f,
+        landmarkName = "San Marco Meydanı & Rialto Köprüsü",
+        secondLandmarkName = "Kolezyum & Pantheon Kemeri",
+        literaryCafeName = "Caffè Florian (1720)",
+        cafeTreatName = "Venedik Tiramisu & Ristretto",
+        cafeTreatPrice = 85L,
+        localThemeOptions = listOf(
+            "Büyük Kanal'da Gondol Melankolisi",
+            "Caffè Florian'da Lord Byron İzleri",
+            "Roma Mermerlerinde Tarih ve Sonsuzluk"
+        ),
+        publisherHouseName = "Edizioni Serenissima Roma",
+        writingMultiplierLabel = "+%55 İtalyan Rönesans İlhamı",
+        accentHex = "#8B3E2F"
+    )
+}
+
+enum class ForeignStopKind {
+    LANDMARK_OBSERVATION,
+    LITERARY_CAFE
+}
+
+data class ForeignStopPrompt(
+    val route: InternationalTrainRoute,
+    val kind: ForeignStopKind,
+    val firstTimeVisit: Boolean
+)
+
+data class TravelPostcard(
+    val id: String,
+    val title: String,
+    val destinationSubtitle: String,
+    val countryOrRegion: String,
+    val landmarkHighlight: String,
+    val cafeHighlight: String,
+    val literaryQuote: String,
+    val accentHex: String,
+    val isInternational: Boolean,
+    val routeKey: String
+)
+
+val ALL_TRAVEL_POSTCARDS = listOf(
+    // 6 International Train Corridors
+    TravelPostcard(
+        id = "pc_paris_milan",
+        title = "Paris & Milano",
+        destinationSubtitle = "Gare de Lyon & Saint-Germain",
+        countryOrRegion = "Fransa · İtalya",
+        landmarkHighlight = "Eyfel Kulesi & Seine Bouquinistes",
+        cafeHighlight = "Café de Flore",
+        literaryQuote = "“Yağmur altında Seine kıyısında sahafları gezerken, her eski kitabın kokusu yeni bir romanın ilk cümlesi gibiydi.”",
+        accentHex = "#7C3E4F",
+        isInternational = true,
+        routeKey = "PARIS_MILAN"
+    ),
+    TravelPostcard(
+        id = "pc_venice_rome",
+        title = "Venedik & Roma",
+        destinationSubtitle = "Büyük Kanal & San Marco",
+        countryOrRegion = "İtalya",
+        landmarkHighlight = "Rialto Köprüsü & Kolezyum",
+        cafeHighlight = "Caffè Florian (1720)",
+        literaryQuote = "“Suların üstünde kayan siyah gondollar ve mermer sarayların fısıltısı, yazara zamanın ötesinde bir melankoli armağan eder.”",
+        accentHex = "#8B3E2F",
+        isInternational = true,
+        routeKey = "VENICE_ROME"
+    ),
+    TravelPostcard(
+        id = "pc_vienna_budapest",
+        title = "Viyana & Budapeşte",
+        destinationSubtitle = "Wien Hauptbahnhof & Tuna Kıyısı",
+        countryOrRegion = "Avusturya · Macaristan",
+        landmarkHighlight = "Devlet Operası & Balıkçı Tabyası",
+        cafeHighlight = "Café Central & New York Café",
+        literaryQuote = "“Geniş mermer masalarda kahve köpüğüyle düşünürken, Tuna Nehri iki eski başkentin kaderini birbirine düğümlüyordu.”",
+        accentHex = "#8E5C3E",
+        isInternational = true,
+        routeKey = "VIENNA_BUDAPEST"
+    ),
+    TravelPostcard(
+        id = "pc_athens_thessaloniki",
+        title = "Selanik & Atina",
+        destinationSubtitle = "Larissa Garı & Plaka Sokakları",
+        countryOrRegion = "Yunanistan",
+        landmarkHighlight = "Akropolis & Beyaz Kule",
+        cafeHighlight = "Café Taf & Plaka Kahvesi",
+        literaryQuote = "“Aristoteles ve Sokrates'in gölgeleri altında, Ege'den esen ılık rüzgâr insanın zihnindeki bütün tıkanıklıkları dağıtıyor.”",
+        accentHex = "#2D5F8B",
+        isInternational = true,
+        routeKey = "ATHENS_THESSALONIKI"
+    ),
+    TravelPostcard(
+        id = "pc_sofia_bucharest",
+        title = "Sofya & Bükreş",
+        destinationSubtitle = "Sarı Meydan & Küçük Paris",
+        countryOrRegion = "Bulgaristan · Romanya",
+        landmarkHighlight = "Aleksandr Nevski & Zafer Takı",
+        cafeHighlight = "Caru’ cu Bere (1879)",
+        literaryQuote = "“Sarı tuğlalı bulvarlar ve ahşap oymalı meyhane masaları, Balkanların içten hüznünü sayfalara taşıyor.”",
+        accentHex = "#3E6B5C",
+        isInternational = true,
+        routeKey = "SOFIA_BUCHAREST"
+    ),
+    TravelPostcard(
+        id = "pc_tbilisi_baku",
+        title = "Tiflis & Bakü",
+        destinationSubtitle = "Kura Nehri & Hazar Kıyısı",
+        countryOrRegion = "Gürcistan · Azerbaycan",
+        landmarkHighlight = "Narikala & Bakü Kız Kulesi",
+        cafeHighlight = "Café Littera (Yazarlar Evi)",
+        literaryQuote = "“Oymalı ahşap balkonların serinliğinde çay içerken, Kafkas dağlarının heybeti satırlara cesaret aşılıyor.”",
+        accentHex = "#2F6E7E",
+        isInternational = true,
+        routeKey = "TBILISI_BAKU"
+    ),
+    // 5 Istanbul Coastal Ferry Districts
+    TravelPostcard(
+        id = "pc_ferry_uskudar",
+        title = "Üsküdar & Salacak",
+        destinationSubtitle = "Marmara Sahil Şeridi",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Kız Kulesi & Mihrimah Sultan",
+        cafeHighlight = "Salacak Çay Bahçesi",
+        literaryQuote = "“Güneş Tarihi Yarımada'nın kubbeleri ardında batarken, martı sesleri Üsküdar vapurunun dalgalarına karışır.”",
+        accentHex = "#2A6E55",
+        isInternational = false,
+        routeKey = "USKUDAR"
+    ),
+    TravelPostcard(
+        id = "pc_ferry_eminonu",
+        title = "Eminönü & Babıâli",
+        destinationSubtitle = "Haliç Girişi",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Sirkeci Garı & Mısır Çarşısı",
+        cafeHighlight = "Babıâli Kıraathanesi",
+        literaryQuote = "“Babıâli yokuşundaki matbaa kokuları, asırlardır Türk edebiyatının kalbinin attığı yerdir.”",
+        accentHex = "#8A4E28",
+        isInternational = false,
+        routeKey = "EMINONU"
+    ),
+    TravelPostcard(
+        id = "pc_ferry_adalar",
+        title = "Büyükada & Çam Limanı",
+        destinationSubtitle = "Prens Adaları",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Tarihi İskele & Ahşap Köşkler",
+        cafeHighlight = "İskele Meydanı Çınaraltı",
+        literaryQuote = "“Faytonların yerini alan sessizlikte, çam kokuları ve deniz iyotu Sait Faik'in hikâyelerini anımsatır.”",
+        accentHex = "#3B7A8C",
+        isInternational = false,
+        routeKey = "ADALAR"
+    ),
+    TravelPostcard(
+        id = "pc_ferry_besiktas",
+        title = "Beşiktaş & Ihlamur",
+        destinationSubtitle = "Boğaziçi Başlangıcı",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Dolmabahçe Saat Kulesi & Meydan",
+        cafeHighlight = "Köy İçi Şairler Kahvesi",
+        literaryQuote = "“Boğaz'ın serin akıntısı rıhtıma vururken, çınarların gölgesinde genç şairler mısralarını tartışır.”",
+        accentHex = "#1B2A38",
+        isInternational = false,
+        routeKey = "BESIKTAS"
+    ),
+    TravelPostcard(
+        id = "pc_ferry_karakoy",
+        title = "Karaköy & Galata",
+        destinationSubtitle = "Tarihi Rıhtım",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Galata Kulesi & Kemankeş",
+        cafeHighlight = "Fransız Geçidi Edebi Kafe",
+        literaryQuote = "“Tarihi hanların kemerli gölgelerinde, Doğu ve Batı'nın kesiştiği yerde yazılan her satır gizem doludur.”",
+        accentHex = "#7C3E4F",
+        isInternational = false,
+        routeKey = "KARAKOY"
+    )
+)
 
 data class ActiveVehicleSession(
     val vehicleId: Int,
@@ -1104,7 +1513,14 @@ data class ActiveVehicleSession(
     val ferryPhase: FerryPhase? = null,
     val ferryRoute: FerryRoute? = null,
     val ferryProgress: Float = 0f,
+    val ferrySeatArea: FerrySeatArea = FerrySeatArea.OPEN_DECK,
     val teaSimitEnjoyed: Boolean = false,
+    val trainPhase: TrainPhase? = null,
+    val trainRoute: InternationalTrainRoute? = null,
+    val trainProgress: Float = 0f,
+    val trainCarArea: TrainCarArea = TrainCarArea.COMPARTMENT,
+    val diningCarEnjoyed: Boolean = false,
+    val borderStamped: Boolean = false,
     val statusText: String = "",
     val taxiMeterFare: Long = 0L
 )

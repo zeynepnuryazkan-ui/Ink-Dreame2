@@ -229,4 +229,57 @@ class GameSystemsTest {
         assertEquals(JudicialRank.AGIR_CEZA, JudicialRank.forPoints(190))
         assertEquals(JudicialRank.YARGITAY, JudicialRank.forPoints(310))
     }
+
+    @Test
+    fun `every neighborhood venue interior provides realistic categorized actions`() {
+        val venues = listOf(
+            com.example.data.model.DistrictVenue.CAFE,
+            com.example.data.model.DistrictVenue.TEA_GARDEN,
+            com.example.data.model.DistrictVenue.PARK,
+            com.example.data.model.DistrictVenue.BOOKSTORE,
+            com.example.data.model.DistrictVenue.MARKET,
+            com.example.data.model.DistrictVenue.PIER,
+            com.example.data.model.DistrictVenue.OFFICE,
+            com.example.data.model.DistrictVenue.WORKPLACE
+        )
+        venues.forEach { venue ->
+            val spec = com.example.ui.panels.buildVenueInteriorSpec(venue)
+            assertTrue("Missing actions for ${venue.name}", spec.actions.size >= 4)
+            assertTrue("Missing staff name for ${venue.name}", spec.staffName.isNotBlank())
+            assertTrue("Missing feedback for ${venue.name}", spec.actions.all { it.feedbackText.isNotBlank() })
+        }
+
+        val cafe = com.example.ui.panels.buildVenueInteriorSpec(com.example.data.model.DistrictVenue.CAFE)
+        assertTrue(cafe.actions.any { it.id == "cafe_turkish_coffee" })
+        assertTrue(cafe.actions.any { it.id == "cafe_rize_tea" })
+        assertTrue(cafe.actions.any { it.specialAction == com.example.ui.panels.VenueSpecialAction.OPEN_WRITING_DESK_CAFE })
+
+        val library = com.example.ui.panels.buildVenueInteriorSpec(com.example.data.model.DistrictVenue.BOOKSTORE)
+        assertTrue(library.actions.any { it.specialAction == com.example.ui.panels.VenueSpecialAction.OPEN_WRITING_DESK_LIBRARY })
+    }
+
+    @Test
+    fun `resetInGamePassword enforces matching author signature and updates password`() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(ctx, InkDreamsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = LocalInkDreamsRepository(db.dao())
+            val reg = repo.registerInGame("yazar_test", "Selin Yazar", "1234", "WOMAN")
+            assertTrue(reg.isSuccess)
+
+            // Blank signature must fail
+            assertTrue(repo.resetInGamePassword("yazar_test", "", "5678").isFailure)
+            // Wrong signature must fail
+            assertTrue(repo.resetInGamePassword("yazar_test", "Baska Isim", "5678").isFailure)
+            // Matching signature succeeds
+            assertTrue(repo.resetInGamePassword("yazar_test", "Selin Yazar", "5678").isSuccess)
+            // Old password fails, new password succeeds
+            assertTrue(repo.loginInGame("yazar_test", "1234").isFailure)
+            assertTrue(repo.loginInGame("yazar_test", "5678").isSuccess)
+        } finally {
+            db.close()
+        }
+    }
 }

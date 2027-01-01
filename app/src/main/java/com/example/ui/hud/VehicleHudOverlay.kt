@@ -22,17 +22,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Chair
+import androidx.compose.material.icons.rounded.Deck
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.KingBed
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.LocalTaxi
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Panorama
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.rounded.Train
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -57,6 +68,10 @@ import com.example.data.model.ActiveVehicleSession
 import com.example.data.model.DistrictVenue
 import com.example.data.model.FerryPhase
 import com.example.data.model.FerryRoute
+import com.example.data.model.FerrySeatArea
+import com.example.data.model.InternationalTrainRoute
+import com.example.data.model.TrainCarArea
+import com.example.data.model.TrainPhase
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehiclePrompt
 import com.example.ui.theme.BrassGold
@@ -76,15 +91,21 @@ fun VehicleProximityPill(
     modifier: Modifier = Modifier
 ) {
     val isFerry = prompt.kind == VehicleKind.FERRY
+    val isTrain = prompt.kind == VehicleKind.EXPRESS_TRAIN
     val icon = when (prompt.kind) {
         VehicleKind.FERRY -> Icons.Rounded.DirectionsBoat
+        VehicleKind.EXPRESS_TRAIN -> Icons.Rounded.Train
         VehicleKind.TAXI -> Icons.Rounded.LocalTaxi
         else -> Icons.Rounded.DirectionsCar
     }
     Surface(
         onClick = { onBoard(prompt.vehicleId) },
         shape = RoundedCornerShape(50),
-        color = if (isFerry) MarmaraTeal else InkNavy,
+        color = when {
+            isFerry -> MarmaraTeal
+            isTrain -> Terracotta
+            else -> InkNavy
+        },
         border = BorderStroke(1.5.dp, BrassGold),
         shadowElevation = 8.dp,
         modifier = modifier
@@ -123,32 +144,69 @@ fun ActiveVehicleHud(
     onHonkOrWhistle: () -> Unit,
     onAutoDriveTo: (DistrictVenue) -> Unit,
     onSelectFerryRoute: (FerryRoute) -> Unit,
+    onSelectFerrySeatArea: (FerrySeatArea) -> Unit = {},
     onStartFerryNow: () -> Unit,
     onEnjoyTeaSimit: () -> Unit,
+    onExploreRemoteLandmark: () -> Unit = {},
+    onOpenRemotePublisher: () -> Unit = {},
+    onWriteAtRemoteCafe: () -> Unit = {},
+    onDisembarkFerry: () -> Unit = {},
+    onSelectTrainCarArea: (TrainCarArea) -> Unit = {},
+    onStartTrainNow: () -> Unit = {},
+    onEnjoyTrainDiningCar: () -> Unit = {},
+    onWriteOnTrain: () -> Unit = {},
+    onExploreForeignLandmark: () -> Unit = {},
+    onOpenForeignPublisher: () -> Unit = {},
+    onWriteAtForeignCafe: () -> Unit = {},
+    onDisembarkForeign: () -> Unit = {},
     onExitVehicle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (session.kind == VehicleKind.FERRY) {
-        FerryDeckHud(
-            session = session,
-            onHonkOrWhistle = onHonkOrWhistle,
-            onSelectRoute = onSelectFerryRoute,
-            onStartNow = onStartFerryNow,
-            onEnjoyTeaSimit = onEnjoyTeaSimit,
-            onExit = onExitVehicle,
-            modifier = modifier
-        )
-    } else {
-        CarCockpitHud(
-            session = session,
-            onDriveInput = onDriveInput,
-            onToggleHeadlights = onToggleHeadlights,
-            onToggleLaneAssist = onToggleLaneAssist,
-            onHonk = onHonkOrWhistle,
-            onAutoDriveTo = onAutoDriveTo,
-            onExit = onExitVehicle,
-            modifier = modifier
-        )
+    when (session.kind) {
+        VehicleKind.FERRY -> {
+            FerryDeckHud(
+                session = session,
+                onHonkOrWhistle = onHonkOrWhistle,
+                onSelectRoute = onSelectFerryRoute,
+                onSelectSeatArea = onSelectFerrySeatArea,
+                onStartNow = onStartFerryNow,
+                onEnjoyTeaSimit = onEnjoyTeaSimit,
+                onExploreRemoteLandmark = onExploreRemoteLandmark,
+                onOpenRemotePublisher = onOpenRemotePublisher,
+                onWriteAtRemoteCafe = onWriteAtRemoteCafe,
+                onDisembarkFerry = onDisembarkFerry,
+                onExit = onExitVehicle,
+                modifier = modifier
+            )
+        }
+        VehicleKind.EXPRESS_TRAIN -> {
+            TrainJourneyHud(
+                session = session,
+                onHonkOrWhistle = onHonkOrWhistle,
+                onSelectCarArea = onSelectTrainCarArea,
+                onStartNow = onStartTrainNow,
+                onEnjoyDiningCar = onEnjoyTrainDiningCar,
+                onWriteOnTrain = onWriteOnTrain,
+                onExploreForeignLandmark = onExploreForeignLandmark,
+                onOpenForeignPublisher = onOpenForeignPublisher,
+                onWriteAtForeignCafe = onWriteAtForeignCafe,
+                onDisembarkForeign = onDisembarkForeign,
+                onExit = onExitVehicle,
+                modifier = modifier
+            )
+        }
+        else -> {
+            CarCockpitHud(
+                session = session,
+                onDriveInput = onDriveInput,
+                onToggleHeadlights = onToggleHeadlights,
+                onToggleLaneAssist = onToggleLaneAssist,
+                onHonk = onHonkOrWhistle,
+                onAutoDriveTo = onAutoDriveTo,
+                onExit = onExitVehicle,
+                modifier = modifier
+            )
+        }
     }
 }
 
@@ -402,8 +460,13 @@ private fun FerryDeckHud(
     session: ActiveVehicleSession,
     onHonkOrWhistle: () -> Unit,
     onSelectRoute: (FerryRoute) -> Unit,
+    onSelectSeatArea: (FerrySeatArea) -> Unit = {},
     onStartNow: () -> Unit,
     onEnjoyTeaSimit: () -> Unit,
+    onExploreRemoteLandmark: () -> Unit = {},
+    onOpenRemotePublisher: () -> Unit = {},
+    onWriteAtRemoteCafe: () -> Unit = {},
+    onDisembarkFerry: () -> Unit = {},
     onExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -470,31 +533,122 @@ private fun FerryDeckHud(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (phase == FerryPhase.BOARDING || phase == FerryPhase.DOCKED_REMOTE) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FerryRoute.entries.forEach { r ->
                         val active = r == route
                         Surface(
                             onClick = { onSelectRoute(r) },
-                            shape = RoundedCornerShape(50),
+                            shape = RoundedCornerShape(16.dp),
                             color = if (active) MarmaraTeal else InkNavyDeep.copy(alpha = 0.88f),
-                            border = BorderStroke(1.dp, if (active) BrassGold else ParchmentBorder.copy(alpha = 0.4f)),
+                            border = BorderStroke(1.2.dp, if (active) BrassGold else ParchmentBorder.copy(alpha = 0.45f)),
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
+                                .height(52.dp)
+                                .testTag("ferry_route_${r.name.lowercase()}")
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.Center
                             ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = r.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ParchmentLight,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "${r.fare} ₺",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BrassGold,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Text(
-                                    text = "${r.label} (${r.fare} ₺)",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = r.landmarkName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ParchmentLight.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (phase == FerryPhase.DOCKED_REMOTE) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = InkNavyDeep.copy(alpha = 0.94f),
+                    border = BorderStroke(1.3.dp, BrassGold),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "⚓ ${route.destinationPier} (${route.districtTitle})",
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = ParchmentLight,
                                     fontWeight = FontWeight.Bold
                                 )
+                                Text(
+                                    text = "📍 ${route.landmarkName} · 🏛 ${route.publisherHouseName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BrassGold
+                                )
                             }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Explore,
+                                label = "Gez: ${route.landmarkName}",
+                                active = true,
+                                activeColor = BrassGold,
+                                darkContentWhenActive = true,
+                                testTag = "ferry_explore_landmark_button",
+                                onClick = onExploreRemoteLandmark
+                            )
+                            DriveTogglePill(
+                                icon = Icons.Rounded.AutoStories,
+                                label = "Yayınevi: ${route.publisherHouseName}",
+                                active = true,
+                                activeColor = ModaSage,
+                                darkContentWhenActive = true,
+                                testTag = "ferry_remote_publisher_button",
+                                onClick = onOpenRemotePublisher
+                            )
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Edit,
+                                label = "Sahil Kafesinde Yaz",
+                                active = true,
+                                activeColor = MarmaraTeal,
+                                testTag = "ferry_write_remote_cafe_button",
+                                onClick = onWriteAtRemoteCafe
+                            )
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Public,
+                                label = "Rıhtıma İn (3D Gez)",
+                                active = true,
+                                activeColor = Terracotta,
+                                testTag = "ferry_disembark_remote_button",
+                                onClick = onDisembarkFerry
+                            )
                         }
                     }
                 }
@@ -506,6 +660,22 @@ private fun FerryDeckHud(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                DriveTogglePill(
+                    icon = Icons.Rounded.Deck,
+                    label = FerrySeatArea.OPEN_DECK.label,
+                    active = session.ferrySeatArea == FerrySeatArea.OPEN_DECK,
+                    activeColor = MarmaraTeal,
+                    testTag = "ferry_seat_open_deck_button",
+                    onClick = { onSelectSeatArea(FerrySeatArea.OPEN_DECK) }
+                )
+                DriveTogglePill(
+                    icon = Icons.Rounded.Chair,
+                    label = FerrySeatArea.SALOON.label,
+                    active = session.ferrySeatArea == FerrySeatArea.SALOON,
+                    activeColor = MarmaraTeal,
+                    testTag = "ferry_seat_saloon_button",
+                    onClick = { onSelectSeatArea(FerrySeatArea.SALOON) }
+                )
                 DriveTogglePill(
                     icon = Icons.Rounded.LocalCafe,
                     label = if (session.teaSimitEnjoyed) "Çay İçildi" else "Çay & Simit (+İlham)",
@@ -534,10 +704,246 @@ private fun FerryDeckHud(
                 }
                 DriveTogglePill(
                     icon = Icons.Rounded.ExitToApp,
-                    label = "İskelede İn",
+                    label = if (phase == FerryPhase.DOCKED_REMOTE) "Rıhtıma İn" else "İskelede İn",
                     active = true,
                     activeColor = Terracotta,
                     testTag = "ferry_exit_button",
+                    onClick = onExit
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrainJourneyHud(
+    session: ActiveVehicleSession,
+    onHonkOrWhistle: () -> Unit,
+    onSelectCarArea: (TrainCarArea) -> Unit,
+    onStartNow: () -> Unit,
+    onEnjoyDiningCar: () -> Unit,
+    onWriteOnTrain: () -> Unit,
+    onExploreForeignLandmark: () -> Unit,
+    onOpenForeignPublisher: () -> Unit,
+    onWriteAtForeignCafe: () -> Unit,
+    onDisembarkForeign: () -> Unit,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val route = session.trainRoute ?: InternationalTrainRoute.SOFIA_BUCHAREST
+    val phase = session.trainPhase ?: TrainPhase.AT_TERMINAL
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = InkNavyDeep.copy(alpha = 0.94f),
+            border = BorderStroke(1.3.dp, BrassGold),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.Train, contentDescription = null, tint = BrassGold, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "İstanbul ⇄ ${route.cityTitle}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ParchmentLight,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${phase.label} · ${session.statusText}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrassGold
+                            )
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "${session.speedDisplay} km/s",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ParchmentLight,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (session.borderStamped) "Pasaport: Damgalı ✓" else "Hat: ${route.countryCodes}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (session.borderStamped) Color(0xFF7FD18B) else BrassGold
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { session.trainProgress.coerceIn(0f, 1f) },
+                    color = BrassGold,
+                    trackColor = InkNavy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (phase == TrainPhase.DOCKED_FOREIGN) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = InkNavyDeep.copy(alpha = 0.95f),
+                    border = BorderStroke(1.3.dp, BrassGold),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${route.destinationStation} (${route.countryLabel})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ParchmentLight,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${route.landmarkName} · ${route.publisherHouseName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BrassGold
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Explore,
+                                label = "Gez: ${route.landmarkName}",
+                                active = true,
+                                activeColor = BrassGold,
+                                darkContentWhenActive = true,
+                                testTag = "train_explore_landmark_button",
+                                onClick = onExploreForeignLandmark
+                            )
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Translate,
+                                label = "Çeviri & Yayınevi",
+                                active = true,
+                                activeColor = ModaSage,
+                                darkContentWhenActive = true,
+                                testTag = "train_foreign_publisher_button",
+                                onClick = onOpenForeignPublisher
+                            )
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Edit,
+                                label = "Kafede Yaz",
+                                active = true,
+                                activeColor = MarmaraTeal,
+                                testTag = "train_write_foreign_cafe_button",
+                                onClick = onWriteAtForeignCafe
+                            )
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Public,
+                                label = "Perondan İn (3D Gez)",
+                                active = true,
+                                activeColor = Terracotta,
+                                testTag = "train_disembark_foreign_button",
+                                onClick = onDisembarkForeign
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DriveTogglePill(
+                    icon = Icons.Rounded.KingBed,
+                    label = TrainCarArea.COMPARTMENT.label,
+                    active = session.trainCarArea == TrainCarArea.COMPARTMENT,
+                    activeColor = MarmaraTeal,
+                    testTag = "train_area_compartment_button",
+                    onClick = { onSelectCarArea(TrainCarArea.COMPARTMENT) }
+                )
+                DriveTogglePill(
+                    icon = Icons.Rounded.Restaurant,
+                    label = TrainCarArea.DINING_CAR.label,
+                    active = session.trainCarArea == TrainCarArea.DINING_CAR,
+                    activeColor = MarmaraTeal,
+                    testTag = "train_area_dining_button",
+                    onClick = { onSelectCarArea(TrainCarArea.DINING_CAR) }
+                )
+                DriveTogglePill(
+                    icon = Icons.Rounded.Panorama,
+                    label = TrainCarArea.PANORAMA_LOUNGE.label,
+                    active = session.trainCarArea == TrainCarArea.PANORAMA_LOUNGE,
+                    activeColor = MarmaraTeal,
+                    testTag = "train_area_panorama_button",
+                    onClick = { onSelectCarArea(TrainCarArea.PANORAMA_LOUNGE) }
+                )
+                DriveTogglePill(
+                    icon = Icons.Rounded.LocalCafe,
+                    label = if (session.diningCarEnjoyed) "Servis Yapıldı" else "Restoran İkramı (+Açlık)",
+                    active = !session.diningCarEnjoyed,
+                    activeColor = BrassGold,
+                    darkContentWhenActive = true,
+                    testTag = "train_dining_service_button",
+                    onClick = onEnjoyDiningCar
+                )
+                DriveTogglePill(
+                    icon = Icons.Rounded.AutoStories,
+                    label = "Kompartımanda Yaz",
+                    active = true,
+                    activeColor = ModaSage,
+                    darkContentWhenActive = true,
+                    testTag = "train_write_aboard_button",
+                    onClick = onWriteOnTrain
+                )
+                DriveTogglePill(
+                    icon = Icons.Rounded.NotificationsActive,
+                    label = "Düdük Çal",
+                    active = false,
+                    testTag = "train_whistle_button",
+                    onClick = onHonkOrWhistle
+                )
+                if (phase == TrainPhase.AT_TERMINAL || phase == TrainPhase.DOCKED_FOREIGN) {
+                    DriveTogglePill(
+                        icon = Icons.Rounded.PlayArrow,
+                        label = if (phase == TrainPhase.DOCKED_FOREIGN) "İstanbul'a Dön" else "Şimdi Kalk",
+                        active = true,
+                        activeColor = MarmaraTeal,
+                        testTag = "train_depart_button",
+                        onClick = onStartNow
+                    )
+                }
+                DriveTogglePill(
+                    icon = Icons.Rounded.ExitToApp,
+                    label = if (phase == TrainPhase.DOCKED_FOREIGN) "Perona İn" else "Garda İn",
+                    active = true,
+                    activeColor = Terracotta,
+                    testTag = "train_exit_button",
                     onClick = onExit
                 )
             }
