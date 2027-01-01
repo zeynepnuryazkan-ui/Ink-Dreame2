@@ -226,7 +226,7 @@ fun buildVenueInteriorSpec(venue: DistrictVenue): VenueInteriorSpec = when (venu
                 id = "cafe_cheesecake",
                 category = "Fırın & Tatlı",
                 title = "San Sebastian Cheesecake",
-                description = "Karabuk üstlü, akışkan içli dilim ve sıcak çikolata sosu",
+                description = "Karamelize üstlü, akışkan içli dilim ve sıcak çikolata sosu",
                 buttonLabel = "Tatlı Al",
                 cost = 115L,
                 icon = Icons.Rounded.BakeryDining,
@@ -253,7 +253,7 @@ fun buildVenueInteriorSpec(venue: DistrictVenue): VenueInteriorSpec = when (venu
                 id = "cafe_chat",
                 category = "Masa & Edebiyat",
                 title = "Barista & Müdavimlerle Sohbet",
-                description = "Mahalle dedikoduları, yeni kitap önerileri ve sıcak muhabbet",
+                description = "Mahalle sohbeti, yeni kitap önerileri ve sıcak muhabbet",
                 buttonLabel = "Sohbete Katıl",
                 cost = 0L,
                 icon = Icons.Rounded.Forum,
@@ -870,7 +870,6 @@ fun VenueInteriorSheet(
                 .testTag("venue_interior_sheet")
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Atmospheric Header
                 Surface(
                     color = InkNavyDeep,
                     modifier = Modifier.fillMaxWidth()
@@ -928,7 +927,6 @@ fun VenueInteriorSheet(
                             }
                         }
 
-                        // Live Player Vitals Bar
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -953,7 +951,6 @@ fun VenueInteriorSheet(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Staff Greeting Card
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = ParchmentWarm,
@@ -979,7 +976,6 @@ fun VenueInteriorSheet(
                         }
                     }
 
-                    // Live Action Feedback Banner
                     AnimatedVisibility(
                         visible = lastFeedback != null,
                         enter = fadeIn(),
@@ -1007,7 +1003,6 @@ fun VenueInteriorSheet(
                         }
                     }
 
-                    // Category Filter Row
                     if (categories.size > 2) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1031,7 +1026,6 @@ fun VenueInteriorSheet(
                         }
                     }
 
-                    // Actions Grid (2 columns on PC landscape, 1 column on narrow phone)
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val twoColumns = maxWidth >= 560.dp
                         if (twoColumns) {

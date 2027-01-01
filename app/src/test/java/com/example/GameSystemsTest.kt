@@ -269,13 +269,9 @@ class GameSystemsTest {
             val reg = repo.registerInGame("yazar_test", "Selin Yazar", "1234", "WOMAN")
             assertTrue(reg.isSuccess)
 
-            // Blank signature must fail
             assertTrue(repo.resetInGamePassword("yazar_test", "", "5678").isFailure)
-            // Wrong signature must fail
             assertTrue(repo.resetInGamePassword("yazar_test", "Baska Isim", "5678").isFailure)
-            // Matching signature succeeds
             assertTrue(repo.resetInGamePassword("yazar_test", "Selin Yazar", "5678").isSuccess)
-            // Old password fails, new password succeeds
             assertTrue(repo.loginInGame("yazar_test", "1234").isFailure)
             assertTrue(repo.loginInGame("yazar_test", "5678").isSuccess)
         } finally {

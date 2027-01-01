@@ -965,7 +965,6 @@ fun HospitalSheet(
                     }
                 }
 
-                // Live Clinical Vitals & Doctor Card
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color(0xFFF3F6F9),
